@@ -1174,6 +1174,7 @@
         turnCostAutoHideSec: 10,
         bubbleStyle: 'bars',
         openSidecarShortcut: 'off',
+        pinObserverToolbar: false,
         opacity: 1,
         soundEnabled: true,
         soundSet: 'boing',
@@ -2675,8 +2676,7 @@
           <button type="button" class="gn-btn gn-btn-primary" data-gn-pet="open-observer">🔍 上下文观察窗口</button>
           <button type="button" class="gn-btn" data-gn-pet="refresh">🔄 刷新</button>
           <button type="button" class="gn-btn" data-gn-pet="open-settings">⚙️ 挂件设置</button>
-          <button type="button" class="gn-btn" style="flex:1 1 calc(50% - 4px);" data-gn-pet="open-sidecar">↗ 进入观察台</button>
-          <button type="button" class="gn-btn" style="flex:1 1 calc(50% - 4px);" data-gn-pet="open-daily-tokens">📅 每日 Token 统计</button>
+          <button type="button" class="gn-btn" style="flex:0 0 100%;width:100%;" data-gn-pet="open-daily-tokens">📅 每日 Token 统计</button>
         </div>
       `;
 
@@ -3053,14 +3053,10 @@
         </div>
 
         <div class="gn-set-row">
-          <div class="gn-set-label"><span>↗ 快捷打开观察台</span><span style="font-size:10px;opacity:.65;">${({ off: '关闭', 'ctrl-click': 'Ctrl+左键', 'middle-click': '鼠标中键', both: 'Ctrl / 中键' })[hud.prefs.openSidecarShortcut || 'off'] || '关闭'}</span></div>
+          <div class="gn-set-label"><span>↗ 快捷打开观察台</span></div>
           <div class="gn-chip-row">
-            ${[
-              ['off', '关闭'],
-              ['ctrl-click', 'Ctrl+左键'],
-              ['middle-click', '中键'],
-              ['both', '两者']
-            ].map(([sc, lbl]) => `<button type="button" class="gn-chip ${(hud.prefs.openSidecarShortcut || 'off') === sc ? 'is-active' : ''}" data-gn-sidecar-shortcut="${sc}">${lbl}</button>`).join('')}
+            <button type="button" class="gn-chip ${hud.prefs.pinObserverToolbar ? 'is-active' : ''}" data-gn-pet="toggle-pin-toolbar" title="固定观察台图标到顶部栏">固定顶部栏图标</button>
+            <button type="button" class="gn-chip ${(hud.prefs.openSidecarShortcut === 'middle-click' || hud.prefs.openSidecarShortcut === 'both') ? 'is-active' : ''}" data-gn-pet="toggle-middle-sidecar" title="鼠标中键点击猫娘快速打开/关闭侧边观察台">中键快捷打开</button>
           </div>
         </div>
 
@@ -3310,13 +3306,48 @@
         try { avatarBtn.blur(); } catch {}
       });
 
+      let sidecarToggleSeq = 0;
+
+      function isInsideOwnHud(el) {
+        if (!el || !el.closest) return false;
+        return Boolean(
+          el.closest('#' + IDS.petRoot) ||
+          el.closest('#' + IDS.modal) ||
+          el.closest('#' + IDS.dailyModal) ||
+          el.closest('#' + IDS.stats)
+        );
+      }
+
+      function isElementVisible(el) {
+        try {
+          if (!el || !el.isConnected) return false;
+          const r = el.getBoundingClientRect();
+          if (r.width <= 0 || r.height <= 0) return false;
+          const cs = getComputedStyle(el);
+          return cs.display !== 'none' && cs.visibility !== 'hidden' && cs.opacity !== '0';
+        } catch {
+          return false;
+        }
+      }
+
       function findVisibleObserverIframe() {
         try {
+          const slot = document.querySelector(
+            '[data-testid="sidecar-iframe-slot"][data-sidecar-id*="gemini-neko-cockpit" i][data-visible="true"], ' +
+            '[data-testid="sidecar-iframe-slot"][data-sidecar-url*="neko-cockpit" i][data-visible="true"]'
+          );
+          if (slot && isElementVisible(slot)) {
+            return slot.querySelector('iframe') || slot;
+          }
           const frames = document.querySelectorAll('iframe');
           for (const fr of frames) {
-            const src = (fr.getAttribute('src') || fr.src || '');
-            const title = (fr.getAttribute('title') || '');
-            if (!/neko-cockpit|gemini-neko-cockpit|观察/.test(src + ' ' + title)) continue;
+            const hay = [
+              fr.getAttribute('src') || fr.src || '',
+              fr.getAttribute('title') || '',
+              fr.getAttribute('aria-label') || '',
+              fr.getAttribute('name') || ''
+            ].join(' ');
+            if (!/neko-cockpit|gemini-neko-cockpit|观察/i.test(hay)) continue;
             const r = fr.getBoundingClientRect();
             const cs = getComputedStyle(fr);
             if (r.width > 50 && r.height > 50 && cs.visibility !== 'hidden' && cs.display !== 'none') {
@@ -3327,78 +3358,355 @@
         return null;
       }
 
-      function clickObserverSidecarLink() {
-        const a = document.createElement('a');
-        a.href = 'sidecar://gemini-neko-cockpit/neko-cockpit/ui.html';
-        a.style.display = 'none';
-        document.body.appendChild(a);
-        a.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
-        a.remove();
+      function findPinnedTitlebarShortcut() {
+        try {
+          const els = document.querySelectorAll(
+            '[data-testid="titlebar-extension-shortcut"][data-sidecar-id*="gemini-neko-cockpit" i], ' +
+            '[data-testid="titlebar-extension-shortcut"][data-sidecar-path*="ui.html" i]'
+          );
+          for (const el of els) {
+            if (!isInsideOwnHud(el) && isElementVisible(el)) return el;
+          }
+        } catch {}
+        return null;
       }
 
-      function openSidecarObserverPanel() {
-        // Close any open pet card/bubble so toggling feels clean
+      function findObserverTabControl() {
+        const destructiveRe = /close|关闭|remove|delete|uninstall|卸载|删除/i;
+        const exactTitles = new Set(['上下文与额度观察', 'Gemini 猫娘观察台']);
+        try {
+          const tabs = document.querySelectorAll('[role="tab"]');
+          for (const el of tabs) {
+            if (isInsideOwnHud(el) || !isElementVisible(el)) continue;
+            const txt = (el.textContent || '').trim();
+            const aria = (el.getAttribute('aria-label') || '').trim();
+            const title = (el.getAttribute('title') || '').trim();
+            if (destructiveRe.test(aria) || destructiveRe.test(title)) continue;
+            if (exactTitles.has(txt) || exactTitles.has(aria) || exactTitles.has(title)) {
+              return el;
+            }
+          }
+        } catch {}
+        return null;
+      }
+
+      function findRenderedSidecarChatPill() {
+        const visibleHref = [];
+        const anyHref = [];
+        try {
+          const hrefEls = document.querySelectorAll(
+            'a[href*="sidecar://gemini-neko-cockpit" i], a[href*="neko-cockpit/ui.html" i], ' +
+            '[data-href*="sidecar://gemini-neko-cockpit" i], [data-url*="sidecar://gemini-neko-cockpit" i]'
+          );
+          for (const el of hrefEls) {
+            if (isInsideOwnHud(el)) continue;
+            if (el.closest && el.closest('pre, code')) continue;
+            if (isElementVisible(el)) visibleHref.push(el);
+            else anyHref.push(el);
+          }
+          if (visibleHref.length) return visibleHref[visibleHref.length - 1];
+          if (anyHref.length) return anyHref[anyHref.length - 1];
+        } catch {}
+        return null;
+      }
+
+      function findObserverTabCloseButton() {
+        const exactTitles = new Set(['上下文与额度观察', 'Gemini 猫娘观察台']);
+        const titleRe = /上下文与额度观察|Gemini\s*猫娘观察台/;
+        const closeSel = 'button[aria-label*="Close" i], button[aria-label*="关闭"], button[title*="Close" i], button[title*="关闭"]';
+        try {
+          const candidates = document.querySelectorAll('[role="tab"], [data-testid="plugin-view-title-bar"], button, span, div');
+          for (const el of candidates) {
+            if (isInsideOwnHud(el)) continue;
+            const txt = (el.textContent || '').trim();
+            const aria = (el.getAttribute('aria-label') || '').trim();
+            const title = (el.getAttribute('title') || '').trim();
+            if (txt.length > 48 && !aria && !title) continue;
+            const matched =
+              exactTitles.has(txt) ||
+              exactTitles.has(aria) ||
+              exactTitles.has(title) ||
+              (txt.length <= 32 && titleRe.test(txt)) ||
+              titleRe.test(aria) ||
+              titleRe.test(title);
+            if (!matched) continue;
+            const tabRoot = el.closest ? (el.closest('[role="tab"]') || el.closest('[data-testid="plugin-view-title-bar"]')) : null;
+            const scope = tabRoot || el.parentElement || el;
+            const closeBtn = scope && scope.querySelector ? scope.querySelector(closeSel) : null;
+            if (closeBtn && !isInsideOwnHud(closeBtn)) return closeBtn;
+          }
+        } catch {}
+        return null;
+      }
+
+      const waitMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+      function dispatchPointerClick(el) {
+        try {
+          const r = el.getBoundingClientRect();
+          const cx = Math.round(r.left + r.width / 2);
+          const cy = Math.round(r.top + r.height / 2);
+          const common = {
+            bubbles: true,
+            cancelable: true,
+            view: window,
+            clientX: cx,
+            clientY: cy,
+            button: 0,
+            buttons: 1
+          };
+          if (typeof PointerEvent === 'function') {
+            el.dispatchEvent(new PointerEvent('pointerdown', { ...common, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
+          }
+          el.dispatchEvent(new MouseEvent('mousedown', common));
+          if (typeof PointerEvent === 'function') {
+            el.dispatchEvent(new PointerEvent('pointerup', { ...common, buttons: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
+          }
+          el.dispatchEvent(new MouseEvent('mouseup', { ...common, buttons: 0 }));
+        } catch {}
+      }
+
+      function dispatchHover(el) {
+        try {
+          const r = el.getBoundingClientRect();
+          const cx = Math.round(r.left + r.width / 2);
+          const cy = Math.round(r.top + r.height / 2);
+          const common = { bubbles: true, cancelable: true, view: window, clientX: cx, clientY: cy };
+          if (typeof PointerEvent === 'function') {
+            el.dispatchEvent(new PointerEvent('pointerenter', { ...common, bubbles: false, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
+            el.dispatchEvent(new PointerEvent('pointerover', { ...common, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
+            el.dispatchEvent(new PointerEvent('pointermove', { ...common, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
+          }
+          el.dispatchEvent(new MouseEvent('mouseenter', { ...common, bubbles: false }));
+          el.dispatchEvent(new MouseEvent('mouseover', common));
+          el.dispatchEvent(new MouseEvent('mousemove', common));
+        } catch {}
+      }
+
+      function dismissOpenMenu(btn, openedViaPointer) {
+        try {
+          const escOpts = { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true };
+          const target = document.activeElement || document.body;
+          if (target) target.dispatchEvent(new KeyboardEvent('keydown', escOpts));
+          document.dispatchEvent(new KeyboardEvent('keydown', escOpts));
+        } catch {}
+        try {
+          if (btn && btn.isConnected && btn.getAttribute('aria-expanded') === 'true') {
+            if (openedViaPointer) dispatchPointerClick(btn);
+            else btn.click();
+          }
+        } catch {}
+      }
+
+      function findPluginsSubmenuObserverItem() {
+        try {
+          const bySidecarId = document.querySelectorAll(
+            '[data-testid="plugins-submenu-item"][data-sidecar-id*="gemini-neko-cockpit" i], ' +
+            '[data-testid="plugins-submenu-item"][data-sidecar-id*="neko-cockpit" i]'
+          );
+          for (const el of bySidecarId) {
+            if (!isInsideOwnHud(el) && isElementVisible(el)) return el;
+          }
+          const allItems = document.querySelectorAll('[data-testid="plugins-submenu-item"]');
+          for (const el of allItems) {
+            if (isInsideOwnHud(el) || !isElementVisible(el)) continue;
+            const txt = (el.textContent || '').trim();
+            if (/上下文与额度观察|Gemini\s*猫娘观察台/.test(txt)) return el;
+          }
+        } catch {}
+        return null;
+      }
+
+      async function clickObserverSubmenuItem(item, parentTrigger, openedViaPointer) {
+        if (!item || !item.isConnected) return false;
+        try { item.click(); } catch {}
+        await waitMs(220);
+        if (findVisibleObserverIframe()) return true;
+        if (item.isConnected && isElementVisible(item)) {
+          dispatchPointerClick(item);
+          try { item.click(); } catch {}
+          await waitMs(220);
+          if (findVisibleObserverIframe()) return true;
+        }
+        dismissOpenMenu(parentTrigger, openedViaPointer);
+        await waitMs(40);
+        return Boolean(findVisibleObserverIframe());
+      }
+
+      async function tryOpenViaExactPluginsMenus(seq) {
+        const alreadyVisibleItem = findPluginsSubmenuObserverItem();
+        if (alreadyVisibleItem) {
+          return clickObserverSubmenuItem(alreadyVisibleItem, null, false);
+        }
+
+        const moreBtns = Array.from(document.querySelectorAll('[data-testid="titlebar-more-actions"]'))
+          .filter((el) => !isInsideOwnHud(el) && isElementVisible(el));
+        for (const moreBtn of moreBtns) {
+          if (seq !== sidecarToggleSeq) return false;
+          let openedViaPointer = false;
+          try { moreBtn.click(); } catch {}
+          await waitMs(70);
+          if (seq !== sidecarToggleSeq) {
+            dismissOpenMenu(moreBtn, false);
+            return false;
+          }
+          let subTrigger = document.querySelector('[data-testid="plugins-submenu-trigger"]');
+          if (!subTrigger || !isElementVisible(subTrigger)) {
+            if (moreBtn.getAttribute('aria-expanded') !== 'true') {
+              openedViaPointer = true;
+              dispatchPointerClick(moreBtn);
+              await waitMs(85);
+              if (seq !== sidecarToggleSeq) {
+                dismissOpenMenu(moreBtn, true);
+                return false;
+              }
+              subTrigger = document.querySelector('[data-testid="plugins-submenu-trigger"]');
+            }
+          }
+          if (subTrigger && isElementVisible(subTrigger)) {
+            dispatchHover(subTrigger);
+            await waitMs(90);
+            if (seq !== sidecarToggleSeq) {
+              dismissOpenMenu(moreBtn, openedViaPointer);
+              return false;
+            }
+            let item = findPluginsSubmenuObserverItem();
+            if (!item) {
+              try { subTrigger.click(); } catch {}
+              await waitMs(90);
+              if (seq !== sidecarToggleSeq) {
+                dismissOpenMenu(moreBtn, openedViaPointer);
+                return false;
+              }
+              item = findPluginsSubmenuObserverItem();
+            }
+            if (!item) {
+              dispatchPointerClick(subTrigger);
+              await waitMs(90);
+              if (seq !== sidecarToggleSeq) {
+                dismissOpenMenu(moreBtn, openedViaPointer);
+                return false;
+              }
+              item = findPluginsSubmenuObserverItem();
+            }
+            if (item) {
+              const ok = await clickObserverSubmenuItem(item, moreBtn, openedViaPointer);
+              if (ok) return true;
+              continue;
+            }
+          }
+          dismissOpenMenu(moreBtn, openedViaPointer);
+          await waitMs(45);
+        }
+
+        const directTriggers = Array.from(
+          document.querySelectorAll('[data-testid="new-tab-card-extensions"], [data-testid="overview-panel-row-plugins"]')
+        ).filter((el) => !isInsideOwnHud(el) && isElementVisible(el));
+        for (const trig of directTriggers) {
+          if (seq !== sidecarToggleSeq) return false;
+          const isOverviewRow = trig.getAttribute('data-testid') === 'overview-panel-row-plugins';
+          let openedViaPointer = false;
+          if (isOverviewRow) {
+            dispatchHover(trig);
+            await waitMs(95);
+          } else {
+            try { trig.click(); } catch {}
+            await waitMs(75);
+          }
+          if (seq !== sidecarToggleSeq) {
+            dismissOpenMenu(trig, false);
+            return false;
+          }
+          let item = findPluginsSubmenuObserverItem();
+          if (!item) {
+            openedViaPointer = true;
+            dispatchPointerClick(trig);
+            try { trig.click(); } catch {}
+            await waitMs(90);
+            if (seq !== sidecarToggleSeq) {
+              dismissOpenMenu(trig, true);
+              return false;
+            }
+            item = findPluginsSubmenuObserverItem();
+          }
+          if (item) {
+            const ok = await clickObserverSubmenuItem(item, trig, openedViaPointer);
+            if (ok) return true;
+            continue;
+          }
+          dismissOpenMenu(trig, openedViaPointer);
+          await waitMs(45);
+        }
+
+        return false;
+      }
+
+      async function openSidecarObserverPanel() {
+        const seq = ++sidecarToggleSeq;
         if (hud.panelMode) {
           hud.panelMode = '';
           syncPanelVisibility();
         }
+
         const visibleFr = findVisibleObserverIframe();
         if (visibleFr) {
-          // Currently open -> toggle close
-          try { clickObserverSidecarLink(); } catch {}
-          setTimeout(() => {
-            try {
-              const stillOpen = findVisibleObserverIframe();
-              if (!stillOpen) return;
-              // Fallback: click the close icon on the active observer tab if present
-              const tabCandidates = document.querySelectorAll('button, [role="tab"], a, div');
-              for (const el of tabCandidates) {
-                if (el.closest && el.closest('#' + IDS.petRoot)) continue;
-                const txt = (el.textContent || '').trim();
-                if (txt !== '上下文与额度观察' && txt !== 'Gemini 猫娘观察台') continue;
-                const closeBtn = (el.parentElement || el).querySelector('button[aria-label*="Close" i], button[aria-label*="关闭"], button[title*="Close" i], button[title*="关闭"]');
-                if (closeBtn) {
-                  closeBtn.click();
-                  return;
-                }
-              }
-            } catch {}
-          }, 90);
+          const pinnedBtn = findPinnedTitlebarShortcut();
+          if (pinnedBtn && pinnedBtn.getAttribute('aria-pressed') === 'true') {
+            try { pinnedBtn.click(); } catch {}
+            await waitMs(120);
+            if (seq !== sidecarToggleSeq || !findVisibleObserverIframe()) return;
+          }
+          const closeBtn = findObserverTabCloseButton();
+          if (closeBtn) {
+            try { closeBtn.click(); } catch {}
+            return;
+          }
           return;
         }
 
-        // Currently closed or on another tab -> open via native sidecar:// link first
-        try {
-          clickObserverSidecarLink();
-          setTimeout(() => {
-            try {
-              if (findVisibleObserverIframe()) return;
-              const tabCandidates = document.querySelectorAll('button, [role="tab"], a');
-              for (const el of tabCandidates) {
-                if (el.closest && el.closest('#' + IDS.petRoot)) continue;
-                const txt = (el.textContent || '').trim();
-                if (txt === '上下文与额度观察' || txt === 'Gemini 猫娘观察台') {
-                  el.click();
-                  return;
-                }
-              }
-            } catch {}
-          }, 90);
+        if (hud.modalOpen) {
+          try { closeObserverModal(); } catch {}
           return;
-        } catch {}
+        }
 
-        // Safe fallback: open the built-in modal observer window
+        const pinnedBtn = findPinnedTitlebarShortcut();
+        if (pinnedBtn) {
+          try { pinnedBtn.click(); } catch {}
+          await waitMs(160);
+          if (seq !== sidecarToggleSeq || findVisibleObserverIframe()) return;
+        }
+
+        const tabEl = findObserverTabControl();
+        if (tabEl) {
+          try { tabEl.click(); } catch {}
+          await waitMs(160);
+          if (seq !== sidecarToggleSeq || findVisibleObserverIframe()) return;
+        }
+
+        const pillEl = findRenderedSidecarChatPill();
+        if (pillEl) {
+          try { pillEl.click(); } catch {}
+          await waitMs(180);
+          if (seq !== sidecarToggleSeq || findVisibleObserverIframe()) return;
+        }
+
+        const openedFromMenu = await tryOpenViaExactPluginsMenus(seq);
+        if (seq !== sidecarToggleSeq || openedFromMenu || findVisibleObserverIframe()) return;
+
         try { openObserverModal(); } catch {}
       }
 
-      const isCtrlShortcutEnabled = () => {
-        const mode = hud.prefs.openSidecarShortcut || 'off';
-        return mode === 'ctrl-click' || mode === 'both';
-      };
       const isMiddleShortcutEnabled = () => {
         const mode = hud.prefs.openSidecarShortcut || 'off';
         return mode === 'middle-click' || mode === 'both';
       };
+
+      avatarBtn.addEventListener('mousedown', (e) => {
+        if (e.button === 1 && isMiddleShortcutEnabled()) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      });
 
       avatarBtn.addEventListener('auxclick', (e) => {
         if (e.button === 1 && isMiddleShortcutEnabled()) {
@@ -3419,11 +3727,6 @@
         if (e.pointerType === 'mouse' && e.button !== 0) return;
         e.preventDefault();
         e.stopPropagation();
-        if ((e.ctrlKey || e.metaKey) && isCtrlShortcutEnabled()) {
-          drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, ox: 0, oy: 0, moved: false, t: Date.now(), openSidecar: true };
-          try { avatarBtn.setPointerCapture(e.pointerId); } catch {}
-          return;
-        }
         const r = root.getBoundingClientRect();
         drag = {
           id: e.pointerId,
@@ -3462,10 +3765,6 @@
         if (canceled) return;
 
         if (!curDrag.moved && Date.now() - curDrag.t < 750) {
-          if (curDrag.openSidecar || ((e.ctrlKey || e.metaKey) && isCtrlShortcutEnabled())) {
-            openSidecarObserverPanel();
-            return;
-          }
           handleCharacterLeftClick(e);
           return;
         }
@@ -3529,8 +3828,13 @@
             hud.panelMode = '';
             syncPanelVisibility();
             openObserverModal();
-          } else if (act === 'open-sidecar') {
-            openSidecarObserverPanel();
+          } else if (act === 'toggle-pin-toolbar') {
+            savePrefsPatch({ pinObserverToolbar: !hud.prefs.pinObserverToolbar });
+            renderSettingsPanel();
+          } else if (act === 'toggle-middle-sidecar') {
+            const curOn = hud.prefs.openSidecarShortcut === 'middle-click' || hud.prefs.openSidecarShortcut === 'both';
+            savePrefsPatch({ openSidecarShortcut: curOn ? 'off' : 'middle-click' });
+            renderSettingsPanel();
           } else if (act === 'open-daily-tokens') {
             hud.panelMode = 'daily';
             hud.dailySelectedDate = '';
@@ -3681,15 +3985,6 @@
           const st = bubbleStyleEl.getAttribute('data-gn-bubble-style') === 'text' ? 'text' : 'bars';
           savePrefsPatch({ bubbleStyle: st });
           if (hud.bubbleStage === 1) renderThoughtBubbleContent(false);
-          renderSettingsPanel();
-          return;
-        }
-        const sidecarShortcutEl = e.target && e.target.closest ? e.target.closest('[data-gn-sidecar-shortcut]') : null;
-        if (sidecarShortcutEl) {
-          e.stopPropagation();
-          const scRaw = sidecarShortcutEl.getAttribute('data-gn-sidecar-shortcut');
-          const sc = ['ctrl-click', 'middle-click', 'both'].includes(scRaw) ? scRaw : 'off';
-          savePrefsPatch({ openSidecarShortcut: sc });
           renderSettingsPanel();
           return;
         }
