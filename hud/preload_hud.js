@@ -1173,6 +1173,7 @@
         bubbleAutoHideSec: 8,
         turnCostAutoHideSec: 10,
         bubbleStyle: 'bars',
+        openSidecarShortcut: 'off',
         opacity: 1,
         soundEnabled: true,
         soundSet: 'boing',
@@ -2674,7 +2675,8 @@
           <button type="button" class="gn-btn gn-btn-primary" data-gn-pet="open-observer">🔍 上下文观察窗口</button>
           <button type="button" class="gn-btn" data-gn-pet="refresh">🔄 刷新</button>
           <button type="button" class="gn-btn" data-gn-pet="open-settings">⚙️ 挂件设置</button>
-          <button type="button" class="gn-btn" style="flex:0 0 100%;width:100%;" data-gn-pet="open-daily-tokens">📅 每日 Token 统计</button>
+          <button type="button" class="gn-btn" style="flex:1 1 calc(50% - 4px);" data-gn-pet="open-sidecar">↗ 进入观察台</button>
+          <button type="button" class="gn-btn" style="flex:1 1 calc(50% - 4px);" data-gn-pet="open-daily-tokens">📅 每日 Token 统计</button>
         </div>
       `;
 
@@ -3051,6 +3053,18 @@
         </div>
 
         <div class="gn-set-row">
+          <div class="gn-set-label"><span>↗ 快捷打开观察台</span><span style="font-size:10px;opacity:.65;">${({ off: '关闭', 'ctrl-click': 'Ctrl+左键', 'middle-click': '鼠标中键', both: 'Ctrl / 中键' })[hud.prefs.openSidecarShortcut || 'off'] || '关闭'}</span></div>
+          <div class="gn-chip-row">
+            ${[
+              ['off', '关闭'],
+              ['ctrl-click', 'Ctrl+左键'],
+              ['middle-click', '中键'],
+              ['both', '两者']
+            ].map(([sc, lbl]) => `<button type="button" class="gn-chip ${(hud.prefs.openSidecarShortcut || 'off') === sc ? 'is-active' : ''}" data-gn-sidecar-shortcut="${sc}">${lbl}</button>`).join('')}
+          </div>
+        </div>
+
+        <div class="gn-set-row">
           <div class="gn-set-label"><span>👁 不透明度</span><span class="gn-mono" data-gn-val="opacity">${curOpacity}%</span></div>
           <input type="range" class="gn-range" min="35" max="100" step="5" value="${curOpacity}" data-gn-range="opacity" />
         </div>
@@ -3296,10 +3310,120 @@
         try { avatarBtn.blur(); } catch {}
       });
 
+      function findVisibleObserverIframe() {
+        try {
+          const frames = document.querySelectorAll('iframe');
+          for (const fr of frames) {
+            const src = (fr.getAttribute('src') || fr.src || '');
+            const title = (fr.getAttribute('title') || '');
+            if (!/neko-cockpit|gemini-neko-cockpit|观察/.test(src + ' ' + title)) continue;
+            const r = fr.getBoundingClientRect();
+            const cs = getComputedStyle(fr);
+            if (r.width > 50 && r.height > 50 && cs.visibility !== 'hidden' && cs.display !== 'none') {
+              return fr;
+            }
+          }
+        } catch {}
+        return null;
+      }
+
+      function clickObserverSidecarLink() {
+        const a = document.createElement('a');
+        a.href = 'sidecar://gemini-neko-cockpit/neko-cockpit/ui.html';
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+        a.remove();
+      }
+
+      function openSidecarObserverPanel() {
+        // Close any open pet card/bubble so toggling feels clean
+        if (hud.panelMode) {
+          hud.panelMode = '';
+          syncPanelVisibility();
+        }
+        const visibleFr = findVisibleObserverIframe();
+        if (visibleFr) {
+          // Currently open -> toggle close
+          try { clickObserverSidecarLink(); } catch {}
+          setTimeout(() => {
+            try {
+              const stillOpen = findVisibleObserverIframe();
+              if (!stillOpen) return;
+              // Fallback: click the close icon on the active observer tab if present
+              const tabCandidates = document.querySelectorAll('button, [role="tab"], a, div');
+              for (const el of tabCandidates) {
+                if (el.closest && el.closest('#' + IDS.petRoot)) continue;
+                const txt = (el.textContent || '').trim();
+                if (txt !== '上下文与额度观察' && txt !== 'Gemini 猫娘观察台') continue;
+                const closeBtn = (el.parentElement || el).querySelector('button[aria-label*="Close" i], button[aria-label*="关闭"], button[title*="Close" i], button[title*="关闭"]');
+                if (closeBtn) {
+                  closeBtn.click();
+                  return;
+                }
+              }
+            } catch {}
+          }, 90);
+          return;
+        }
+
+        // Currently closed or on another tab -> open via native sidecar:// link first
+        try {
+          clickObserverSidecarLink();
+          setTimeout(() => {
+            try {
+              if (findVisibleObserverIframe()) return;
+              const tabCandidates = document.querySelectorAll('button, [role="tab"], a');
+              for (const el of tabCandidates) {
+                if (el.closest && el.closest('#' + IDS.petRoot)) continue;
+                const txt = (el.textContent || '').trim();
+                if (txt === '上下文与额度观察' || txt === 'Gemini 猫娘观察台') {
+                  el.click();
+                  return;
+                }
+              }
+            } catch {}
+          }, 90);
+          return;
+        } catch {}
+
+        // Safe fallback: open the built-in modal observer window
+        try { openObserverModal(); } catch {}
+      }
+
+      const isCtrlShortcutEnabled = () => {
+        const mode = hud.prefs.openSidecarShortcut || 'off';
+        return mode === 'ctrl-click' || mode === 'both';
+      };
+      const isMiddleShortcutEnabled = () => {
+        const mode = hud.prefs.openSidecarShortcut || 'off';
+        return mode === 'middle-click' || mode === 'both';
+      };
+
+      avatarBtn.addEventListener('auxclick', (e) => {
+        if (e.button === 1 && isMiddleShortcutEnabled()) {
+          e.preventDefault();
+          e.stopPropagation();
+          openSidecarObserverPanel();
+        }
+      });
+
       avatarBtn.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button === 1) {
+          if (isMiddleShortcutEnabled()) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+          return;
+        }
         if (e.pointerType === 'mouse' && e.button !== 0) return;
         e.preventDefault();
         e.stopPropagation();
+        if ((e.ctrlKey || e.metaKey) && isCtrlShortcutEnabled()) {
+          drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, ox: 0, oy: 0, moved: false, t: Date.now(), openSidecar: true };
+          try { avatarBtn.setPointerCapture(e.pointerId); } catch {}
+          return;
+        }
         const r = root.getBoundingClientRect();
         drag = {
           id: e.pointerId,
@@ -3338,6 +3462,10 @@
         if (canceled) return;
 
         if (!curDrag.moved && Date.now() - curDrag.t < 750) {
+          if (curDrag.openSidecar || ((e.ctrlKey || e.metaKey) && isCtrlShortcutEnabled())) {
+            openSidecarObserverPanel();
+            return;
+          }
           handleCharacterLeftClick(e);
           return;
         }
@@ -3401,6 +3529,8 @@
             hud.panelMode = '';
             syncPanelVisibility();
             openObserverModal();
+          } else if (act === 'open-sidecar') {
+            openSidecarObserverPanel();
           } else if (act === 'open-daily-tokens') {
             hud.panelMode = 'daily';
             hud.dailySelectedDate = '';
@@ -3551,6 +3681,15 @@
           const st = bubbleStyleEl.getAttribute('data-gn-bubble-style') === 'text' ? 'text' : 'bars';
           savePrefsPatch({ bubbleStyle: st });
           if (hud.bubbleStage === 1) renderThoughtBubbleContent(false);
+          renderSettingsPanel();
+          return;
+        }
+        const sidecarShortcutEl = e.target && e.target.closest ? e.target.closest('[data-gn-sidecar-shortcut]') : null;
+        if (sidecarShortcutEl) {
+          e.stopPropagation();
+          const scRaw = sidecarShortcutEl.getAttribute('data-gn-sidecar-shortcut');
+          const sc = ['ctrl-click', 'middle-click', 'both'].includes(scRaw) ? scRaw : 'off';
+          savePrefsPatch({ openSidecarShortcut: sc });
           renderSettingsPanel();
           return;
         }

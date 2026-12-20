@@ -54,6 +54,7 @@
       bubbleFontScale: 1,
       bubbleAutoHideSec: 8,
       bubbleStyle: 'bars',
+  openSidecarShortcut: 'off',
       opacity: 1,
       soundEnabled: true,
       soundSet: 'boing',
@@ -175,6 +176,9 @@
         ? (bAuto <= 0 ? 0 : Math.max(3, Math.min(60, Math.round(bAuto))))
         : DEFAULT_PREFS.bubbleAutoHideSec;
       merged.bubbleStyle = merged.bubbleStyle === 'text' ? 'text' : 'bars';
+  merged.openSidecarShortcut = ['ctrl-click', 'middle-click', 'both'].includes(merged.openSidecarShortcut)
+    ? merged.openSidecarShortcut
+    : 'off';
       const op = Number(merged.opacity);
       merged.opacity = Number.isFinite(op) ? Math.max(0.35, Math.min(1, Math.round(op * 100) / 100)) : 1;
       merged.soundEnabled = merged.soundEnabled !== false;
