@@ -20,6 +20,8 @@
     const CUSTOM_SOUNDS_DIR = path.join(PLUGIN_DIR, 'assets', 'custom_sounds');
     const RUNTIME_PTR_PATH = path.join(PLUGIN_DIR, 'runtime_server.json');
     const DAILY_CACHE_PATH = path.join(PLUGIN_DIR, 'daily_tokens_cache.json');
+    const ACCOUNT_QUOTAS_PATH = path.join(PLUGIN_DIR, 'account_quotas.json');
+    const MAX_REMEMBERED_ACCOUNTS = 4;
     const DAEMON_DIR = path.join(os.homedir(), '.gemini', 'antigravity', 'daemon');
     const BRAIN_DIR = path.join(os.homedir(), '.gemini', 'antigravity', 'brain');
     const PROJECTS_DIR = path.join(os.homedir(), '.gemini', 'config', 'projects');
@@ -1220,7 +1222,87 @@
     }
 
     let fallbackQuotaCache = { data: null, fetchedAt: 0 };
-    let fallbackPlanCache = { data: null, fetchedAt: 0 };
+    let fallbackPlanCache = { data: null, fetchedAt: 0, lastOkAt: 0 };
+    let fallbackLastQuotaSig = '';
+
+    function readAccountQuotasMap() {
+      try {
+        if (!fs.existsSync(ACCOUNT_QUOTAS_PATH)) return {};
+        const raw = JSON.parse(fs.readFileSync(ACCOUNT_QUOTAS_PATH, 'utf8'));
+        if (raw && raw.version === 1 && raw.accounts && typeof raw.accounts === 'object' && !Array.isArray(raw.accounts)) {
+          return raw.accounts;
+        }
+      } catch {}
+      return {};
+    }
+
+    function writeAccountQuotasMap(map) {
+      try {
+        fs.mkdirSync(path.dirname(ACCOUNT_QUOTAS_PATH), { recursive: true });
+        const tmp = `${ACCOUNT_QUOTAS_PATH}.${process.pid}.${Date.now()}.tmp`;
+        fs.writeFileSync(tmp, JSON.stringify({ version: 1, accounts: map || {} }, null, 2), 'utf8');
+        fs.renameSync(tmp, ACCOUNT_QUOTAS_PATH);
+      } catch {}
+    }
+
+    function listAccountQuotas() {
+      return Object.values(readAccountQuotasMap())
+        .filter((a) => a && typeof a.email === 'string' && a.email.trim())
+        .sort((a, b) => (Number(b.updatedAtMs) || 0) - (Number(a.updatedAtMs) || 0))
+        .slice(0, MAX_REMEMBERED_ACCOUNTS);
+    }
+
+    function computeFallbackQuotaSig(quota) {
+      const groups = Array.isArray(quota && quota.groups) ? quota.groups : [];
+      if (groups.length === 0) return '';
+      return groups.map((g) => {
+        const bStr = (Array.isArray(g && g.buckets) ? g.buckets : [])
+          .map((b) => `${b.windowKind || b.windowLabel || ''}:${typeof b.remainingPct === 'number' ? b.remainingPct : ''}:${Number(b.resetMs || b.resetAtMs) || 0}`)
+          .join(',');
+        return `${g.key || ''}|${g.label || ''}|${bStr}`;
+      }).join(';');
+    }
+
+    function recordAccountQuotaSnapshot(planInfo, quota) {
+      const email = String((planInfo && planInfo.email) || '').trim().toLowerCase();
+      if (!email || !quota || !Array.isArray(quota.groups) || quota.groups.length === 0) return;
+      const map = { ...readAccountQuotasMap() };
+      map[email] = {
+        email,
+        userName: String((planInfo && planInfo.userName) || '').trim(),
+        planName: String((planInfo && planInfo.planName) || '').trim(),
+        updatedAtMs: Date.now(),
+        groups: quota.groups.map((g) => ({
+          key: String((g && g.key) || ''),
+          label: String((g && g.label) || 'Quota'),
+          buckets: (Array.isArray(g && g.buckets) ? g.buckets : []).map((b) => ({
+            windowKind: String((b && b.windowKind) || ''),
+            windowLabel: String((b && b.windowLabel) || ''),
+            remainingPct: typeof b.remainingPct === 'number' ? b.remainingPct : null,
+            usedPct: typeof b.usedPct === 'number' ? b.usedPct : null,
+            resetMs: Number(b.resetMs || b.resetAtMs) || 0
+          }))
+        }))
+      };
+      const sorted = Object.values(map)
+        .filter((a) => a && typeof a.email === 'string' && a.email.trim())
+        .sort((a, b) => (Number(b.updatedAtMs) || 0) - (Number(a.updatedAtMs) || 0))
+        .slice(0, MAX_REMEMBERED_ACCOUNTS);
+      const pruned = {};
+      for (const item of sorted) pruned[item.email] = item;
+      writeAccountQuotasMap(pruned);
+    }
+
+    function forgetAccountQuotaLocal(email) {
+      const key = String(email || '').trim().toLowerCase();
+      if (!key) return listAccountQuotas();
+      const map = { ...readAccountQuotasMap() };
+      if (Object.prototype.hasOwnProperty.call(map, key)) {
+        delete map[key];
+        writeAccountQuotasMap(map);
+      }
+      return listAccountQuotas();
+    }
     let fallbackModelMapCache = { map: new Map(), fetchedAt: 0 };
     const fallbackMetaCache = new Map();
 
@@ -1475,7 +1557,15 @@
         }
       }
 
-      if (forceRefresh || now - fallbackPlanCache.fetchedAt > 120000 || !fallbackPlanCache.data) {
+      const nextQuotaSig = computeFallbackQuotaSig(fallbackQuotaCache.data);
+      const quotaSigChanged = Boolean(nextQuotaSig && nextQuotaSig !== fallbackLastQuotaSig);
+      const needPlanRefresh = Boolean(
+        forceRefresh ||
+        quotaSigChanged ||
+        !(fallbackPlanCache.data && fallbackPlanCache.data.email) ||
+        now - (fallbackPlanCache.lastOkAt || 0) > 10000
+      );
+      if (needPlanRefresh || now - fallbackPlanCache.fetchedAt > 120000 || !fallbackPlanCache.data) {
         const usRes = await callLsFallback('GetUserStatus', { metadata: { ideName: 'antigravity', extensionName: 'antigravity', locale: 'en' } });
         const us = usRes && usRes.userStatus;
         if (us) {
@@ -1485,9 +1575,19 @@
               email: us.email || '',
               userName: us.name || ''
             },
-            fetchedAt: now
+            fetchedAt: now,
+            lastOkAt: us.email ? now : (fallbackPlanCache.lastOkAt || 0)
           };
         }
+      }
+      if (
+        fallbackQuotaCache.data &&
+        fallbackPlanCache.data &&
+        fallbackPlanCache.data.email &&
+        now - (fallbackPlanCache.lastOkAt || 0) <= 15000
+      ) {
+        recordAccountQuotaSnapshot(fallbackPlanCache.data, fallbackQuotaCache.data);
+        fallbackLastQuotaSig = nextQuotaSig;
       }
 
       let conv = null;
@@ -1620,7 +1720,8 @@
         conv,
         waitingProjects,
         quota: fallbackQuotaCache.data,
-        plan: fallbackPlanCache.data || { planName: '' }
+        plan: fallbackPlanCache.data || { planName: '' },
+        accountQuotas: listAccountQuotas()
       };
     }
 
@@ -1908,6 +2009,11 @@
           if (qRes && qRes.ok && qRes.data && qRes.data.quota) {
             res.data.quota = qRes.data.quota;
           }
+          if (qRes && qRes.ok && qRes.data && Array.isArray(qRes.data.accountQuotas)) {
+            res.data.accountQuotas = qRes.data.accountQuotas;
+          } else if (!Array.isArray(res.data.accountQuotas)) {
+            res.data.accountQuotas = listAccountQuotas();
+          }
           if (!normalizedConvId) res.data.conv = null;
 
           // Merge live Language Server waitingProjects (authoritative across all projects) with Sidecar list
@@ -1945,6 +2051,46 @@
         }
       }
       return getFallbackSummary(normalizedConvId, Boolean(forceRefresh));
+    });
+
+    ipcMain.handle('neko-hud:forget-account', async (_event, email) => {
+      const targetEmail = String(email || '').trim().toLowerCase();
+      let accountQuotas = forgetAccountQuotaLocal(targetEmail);
+      try {
+        const info = findSidecarServerInfo();
+        if (info && info.port && targetEmail) {
+          const payload = JSON.stringify({ email: targetEmail });
+          await new Promise((resolve) => {
+            const req = http.request({
+              hostname: info.host || '127.0.0.1',
+              port: info.port,
+              path: '/api/account-quotas/forget' + (info.token ? `?token=${encodeURIComponent(info.token)}` : ''),
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Content-Length': Buffer.byteLength(payload),
+                ...(info.token ? { 'X-Sidecar-Token': info.token } : {})
+              },
+              timeout: 1500
+            }, (res) => {
+              let b = '';
+              res.on('data', (c) => { b += c; });
+              res.on('end', () => {
+                try {
+                  const j = JSON.parse(b);
+                  if (j && Array.isArray(j.accountQuotas)) accountQuotas = j.accountQuotas;
+                } catch {}
+                resolve();
+              });
+            });
+            req.on('error', () => resolve());
+            req.on('timeout', () => { try { req.destroy(); } catch {} resolve(); });
+            req.write(payload);
+            req.end();
+          });
+        }
+      } catch {}
+      return { ok: true, accountQuotas };
     });
 
     ipcMain.handle('neko-hud:get-breakdown', async (_event, convId) => {

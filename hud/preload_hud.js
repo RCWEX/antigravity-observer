@@ -848,6 +848,49 @@
   gap: 3px;
   flex-shrink: 0;
 }
+.gn-other-accounts {
+  margin-top: 7px;
+  padding-top: 6px;
+  border-top: 1px dashed color-mix(in srgb, var(--foreground, #fff) 14%, transparent);
+}
+.gn-other-accounts-title {
+  font-size: 10px;
+  font-weight: 700;
+  opacity: 0.78;
+  margin-bottom: 4px;
+}
+.gn-other-acc-card {
+  padding: 5px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--foreground, #fff) 5%, transparent);
+  margin-bottom: 4px;
+  font-size: 10px;
+}
+.gn-other-acc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+.gn-other-acc-email {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.gn-other-acc-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  line-height: 1.4;
+}
+.gn-reset-expired {
+  color: #10b981;
+  font-weight: 700;
+}
 
 /* Floating Heart / Sparkle Particles */
 .gn-particle {
@@ -1078,6 +1121,45 @@
       return compact === '即将重置'
         ? `${prefix ? `${prefix} ` : ''}即将重置`
         : `${prefix ? `${prefix} ` : ''}${compact}重置`;
+    }
+
+    function fmtAccountResetStatus(isoOrMs) {
+      const ms = typeof isoOrMs === 'number' ? isoOrMs : Date.parse(isoOrMs || '');
+      if (!ms || !Number.isFinite(ms) || ms <= 0) return { text: '', expired: false };
+      const diff = ms - Date.now();
+      if (diff <= 0) return { text: '已到刷新时间 / 待同步', expired: true };
+      const mins = Math.floor(diff / 60000);
+      const hrs = Math.floor(mins / 60);
+      const days = Math.floor(hrs / 24);
+      const dt = new Date(ms);
+      const pad = (n) => String(n).padStart(2, '0');
+      const hhmm = `${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+      const clock = diff >= 86400000 ? `${pad(dt.getMonth() + 1)}/${pad(dt.getDate())} ${hhmm}` : hhmm;
+      if (days > 0) return { text: `${days}天${hrs % 24}小时后重置 (${clock})`, expired: false };
+      if (hrs > 0) return { text: `${hrs}小时${mins % 60}分后重置 (${clock})`, expired: false };
+      return { text: `${Math.max(1, mins)}分钟后重置 (${clock})`, expired: false };
+    }
+
+    function fmtRelativeAgo(ms) {
+      const n = Number(ms) || 0;
+      if (!n || n <= 0) return '';
+      const diff = Math.max(0, Date.now() - n);
+      const mins = Math.floor(diff / 60000);
+      if (mins < 1) return '刚刚';
+      if (mins < 60) return `${mins}分钟前`;
+      const hrs = Math.floor(mins / 60);
+      if (hrs < 24) return `${hrs}小时前`;
+      return `${Math.floor(hrs / 24)}天前`;
+    }
+
+    function getOtherRememberedAccounts() {
+      const list = (hud.state && Array.isArray(hud.state.accountQuotas)) ? hud.state.accountQuotas : [];
+      const activeEmail = String((hud.state && hud.state.plan && hud.state.plan.email) || '').trim().toLowerCase();
+      return list.filter((a) => {
+        if (!a || typeof a.email !== 'string') return false;
+        const em = a.email.trim().toLowerCase();
+        return em && em !== activeEmail;
+      });
     }
 
     function esc(s) {
@@ -2671,6 +2753,8 @@
       const conv = hud.state && hud.state.conv;
       const quota = hud.state && hud.state.quota;
       const planName = (hud.state && hud.state.plan && hud.state.plan.planName) || '';
+      const activeEmail = (hud.state && hud.state.plan && hud.state.plan.email) || '';
+      const otherAccounts = getOtherRememberedAccounts();
       const groups = (quota && Array.isArray(quota.groups)) ? quota.groups : [];
       const pose = computePetPose();
       const poseInfo = pose === 'wait'
@@ -2706,9 +2790,9 @@
           if (idx === 0) {
             return `
               <div style="margin-bottom:6px;">
-                <div style="font-size:11px;font-weight:700;margin-bottom:4px;display:flex;justify-content:space-between;">
+                <div style="font-size:11px;font-weight:700;margin-bottom:4px;display:flex;justify-content:space-between;gap:6px;">
                   <span>${esc(shortLbl)}</span>
-                  ${planName ? `<span style="font-size:10px;opacity:.7;">${esc(planName)}</span>` : ''}
+                  ${planName ? `<span style="font-size:10px;opacity:.7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(activeEmail)}">${esc(planName)}</span>` : (activeEmail ? `<span style="font-size:10px;opacity:.65;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(activeEmail)}">${esc(activeEmail)}</span>` : '')}
                 </div>
                 ${buckets.map((b) => {
                   const rem = typeof b.remainingPct === 'number' ? b.remainingPct : 0;
@@ -2802,6 +2886,46 @@
             <span style="font-size:10px;opacity:.65;">已被戳 ${hud.prefs.patCount || 0} 次</span>
           </div>
           ${quotaHtml}
+          ${otherAccounts.length > 0 ? `
+            <div class="gn-other-accounts">
+              <div class="gn-other-accounts-title">👥 已记住的其他账号 (${otherAccounts.length})</div>
+              ${otherAccounts.map((acc) => {
+                const ago = fmtRelativeAgo(acc.updatedAtMs);
+                const accGroups = Array.isArray(acc.groups) ? acc.groups : [];
+                return `
+                  <div class="gn-other-acc-card">
+                    <div class="gn-other-acc-head">
+                      <span class="gn-other-acc-email" title="${esc(acc.email)}${acc.planName ? ' · ' + esc(acc.planName) : ''}">${esc(acc.email)}</span>
+                      <span style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
+                        ${acc.planName ? `<span style="font-size:9.5px;opacity:.65;">${esc(acc.planName)}</span>` : ''}
+                        ${ago ? `<span style="font-size:9.5px;opacity:.55;">${esc(ago)}</span>` : ''}
+                        <button type="button" class="gn-del-btn" data-gn-forget-account="${esc(acc.email)}" title="移除此账号记录">×</button>
+                      </span>
+                    </div>
+                    ${accGroups.map((g) => {
+                      const shortLbl = String(g.label || 'Quota').replace(/\s*models?\s*/gi, '').trim();
+                      const buckets = Array.isArray(g.buckets) ? g.buckets : [];
+                      return buckets.map((b) => {
+                        const rem = typeof b.remainingPct === 'number' ? b.remainingPct : null;
+                        if (rem === null) return '';
+                        const winShort = b.windowKind === '5h' || b.windowLabel === '5-hour'
+                          ? '5h'
+                          : (b.windowKind === 'weekly' || b.windowLabel === 'Weekly' ? '周' : (b.windowLabel || ''));
+                        const st = fmtAccountResetStatus(b.resetMs || b.resetAtMs || b.resetAtIso);
+                        const col = st.expired ? '#10b981' : pctColor(rem, true);
+                        return `
+                          <div class="gn-other-acc-row">
+                            <span style="opacity:.82;white-space:nowrap;">${esc(shortLbl)} ${esc(winShort)}</span>
+                            <span class="gn-mono" style="color:${col};text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                              剩 ${rem}%${st.text ? ` · <span class="${st.expired ? 'gn-reset-expired' : ''}">${esc(st.text)}</span>` : ''}
+                            </span>
+                          </div>`;
+                      }).join('');
+                    }).join('')}
+                  </div>`;
+              }).join('')}
+            </div>
+          ` : ''}
         </div>
 
         <div class="gn-card-actions">
@@ -4303,6 +4427,19 @@
           return;
         }
 
+        const forgetAccEl = e.target && e.target.closest ? e.target.closest('[data-gn-forget-account]') : null;
+        if (forgetAccEl) {
+          e.stopPropagation();
+          const email = forgetAccEl.getAttribute('data-gn-forget-account') || '';
+          ipcRenderer.invoke('neko-hud:forget-account', email).then((res) => {
+            if (res && res.ok && hud.state) {
+              hud.state.accountQuotas = Array.isArray(res.accountQuotas) ? res.accountQuotas : [];
+              renderCardPanel();
+            }
+          }).catch(() => {});
+          return;
+        }
+
         const setEl = e.target && e.target.closest ? e.target.closest('[data-gn-soundset]') : null;
         if (setEl) {
           e.stopPropagation();
@@ -4460,6 +4597,18 @@
           const nextFs = Math.max(9, Math.min(16, Math.round((cur + delta) * 2) / 2));
           savePrefsPatch({ statsBarFontSize: nextFs });
           renderObserverModal();
+          return;
+        }
+        const forgetModalAccEl = e.target && e.target.closest ? e.target.closest('[data-gn-forget-account]') : null;
+        if (forgetModalAccEl) {
+          e.stopPropagation();
+          const email = forgetModalAccEl.getAttribute('data-gn-forget-account') || '';
+          ipcRenderer.invoke('neko-hud:forget-account', email).then((res) => {
+            if (res && res.ok && hud.state) {
+              hud.state.accountQuotas = Array.isArray(res.accountQuotas) ? res.accountQuotas : [];
+              renderObserverModal();
+            }
+          }).catch(() => {});
           return;
         }
         if (e.target === modal || e.target.closest('[data-gn-close-modal]')) {
@@ -4635,29 +4784,71 @@
           </div>
         ` : ''}
 
-        ${groups.length > 0 ? `
+        ${(groups.length > 0 || getOtherRememberedAccounts().length > 0) ? `
           <div class="gn-box">
             <div class="gn-box-title"><span>⚡ 模型额度与重置时间</span><span style="font-size:11px;opacity:.75;">${esc((modalConv && modalConv.modelLabel) || '')}</span></div>
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;">
-              ${groups.map((g) => `
-                <div style="padding:8px;border-radius:8px;background:rgba(148,163,184,.08);">
-                  <div style="font-size:11.5px;font-weight:700;margin-bottom:5px;">${esc(g.label)}</div>
-                  ${(g.buckets || []).map((b) => {
-                    const rem = b.remainingPct ?? 0;
-                    const col = pctColor(rem, true);
-                    const winText = b.windowLabel === '5-hour'
-                      ? '5h 额度'
-                      : (b.windowLabel === 'Weekly' ? '周额度' : (b.windowLabel || 'Quota'));
+            ${groups.length > 0 ? `
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;">
+                ${groups.map((g) => `
+                  <div style="padding:8px;border-radius:8px;background:rgba(148,163,184,.08);">
+                    <div style="font-size:11.5px;font-weight:700;margin-bottom:5px;">${esc(g.label)}</div>
+                    ${(g.buckets || []).map((b) => {
+                      const rem = b.remainingPct ?? 0;
+                      const col = pctColor(rem, true);
+                      const winText = b.windowLabel === '5-hour'
+                        ? '5h 额度'
+                        : (b.windowLabel === 'Weekly' ? '周额度' : (b.windowLabel || 'Quota'));
+                      return `
+                        <div class="gn-bar-row">
+                          <div class="gn-bar-meta"><span>${esc(winText)}</span><span class="gn-mono" style="color:${col};">${rem}%</span></div>
+                          <div class="gn-bar-track"><div class="gn-bar-fill" style="width:${Math.max(2, rem)}%;background:${col};"></div></div>
+                          <div style="font-size:9.5px;opacity:.6;text-align:right;">${esc(fmtResetCountdown(b.resetMs || b.resetAtIso || b.resetAtMs))}</div>
+                        </div>`;
+                    }).join('')}
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+            ${getOtherRememberedAccounts().length > 0 ? `
+              <div class="gn-other-accounts" style="margin-top:10px;padding-top:8px;">
+                <div class="gn-other-accounts-title" style="font-size:11px;margin-bottom:6px;">👥 已记住的其他账号 (${getOtherRememberedAccounts().length})</div>
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;">
+                  ${getOtherRememberedAccounts().map((acc) => {
+                    const ago = fmtRelativeAgo(acc.updatedAtMs);
+                    const accGroups = Array.isArray(acc.groups) ? acc.groups : [];
                     return `
-                      <div class="gn-bar-row">
-                        <div class="gn-bar-meta"><span>${esc(winText)}</span><span class="gn-mono" style="color:${col};">${rem}%</span></div>
-                        <div class="gn-bar-track"><div class="gn-bar-fill" style="width:${Math.max(2, rem)}%;background:${col};"></div></div>
-                        <div style="font-size:9.5px;opacity:.6;text-align:right;">${esc(fmtResetCountdown(b.resetMs || b.resetAtIso || b.resetAtMs))}</div>
+                      <div class="gn-other-acc-card" style="padding:8px;margin-bottom:0;">
+                        <div class="gn-other-acc-head" style="margin-bottom:4px;">
+                          <span class="gn-other-acc-email" style="font-size:11px;" title="${esc(acc.email)}">${esc(acc.email)}</span>
+                          <span style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
+                            ${acc.planName ? `<span style="font-size:9.5px;opacity:.68;">${esc(acc.planName)}</span>` : ''}
+                            ${ago ? `<span style="font-size:9.5px;opacity:.55;">${esc(ago)}</span>` : ''}
+                            <button type="button" class="gn-del-btn" data-gn-forget-account="${esc(acc.email)}" title="移除此账号记录">×</button>
+                          </span>
+                        </div>
+                        ${accGroups.map((g) => {
+                          const shortLbl = String(g.label || 'Quota').replace(/\s*models?\s*/gi, '').trim();
+                          return (g.buckets || []).map((b) => {
+                            const rem = typeof b.remainingPct === 'number' ? b.remainingPct : null;
+                            if (rem === null) return '';
+                            const winText = b.windowKind === '5h' || b.windowLabel === '5-hour'
+                              ? '5h'
+                              : (b.windowKind === 'weekly' || b.windowLabel === 'Weekly' ? '周' : (b.windowLabel || ''));
+                            const st = fmtAccountResetStatus(b.resetMs || b.resetAtMs || b.resetAtIso);
+                            const col = st.expired ? '#10b981' : pctColor(rem, true);
+                            return `
+                              <div class="gn-bar-row" style="margin-bottom:4px;">
+                                <div class="gn-bar-meta" style="font-size:10.5px;"><span>${esc(shortLbl)} ${esc(winText)}</span><span class="gn-mono" style="color:${col};font-weight:700;">剩 ${rem}%</span></div>
+                                <div class="gn-bar-track"><div class="gn-bar-fill" style="width:${Math.max(2, rem)}%;background:${col};"></div></div>
+                                ${st.text ? `<div class="${st.expired ? 'gn-reset-expired' : ''}" style="font-size:9.5px;text-align:right;${st.expired ? '' : 'opacity:.65;'}">${esc(st.text)}</div>` : ''}
+                              </div>`;
+                          }).join('');
+                        }).join('')}
                       </div>`;
                   }).join('')}
                 </div>
-              `).join('')}
-            </div>
+              </div>
+            ` : ''}
           </div>
         ` : ''}
 

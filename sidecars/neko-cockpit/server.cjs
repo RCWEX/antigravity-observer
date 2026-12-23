@@ -3294,7 +3294,7 @@ class AgyCockpitServer {
     this.modelResolveInFlight = new Set();
     this.modelResolveCooldown = new Map();
     this.genMetaCache = new Map();
-    this.cachedPlanInfo = { planName: '', email: '', userName: '', fetchedAtMs: 0 };
+    this.cachedPlanInfo = { planName: '', email: '', userName: '', fetchedAtMs: 0, lastOkMs: 0 };
     this.planFetchPromise = null;
     this.modelsCatalogRev = 1;
     this.cachedModelQuotas = [];
@@ -3302,6 +3302,9 @@ class AgyCockpitServer {
     this.quotaFetchedAtMs = 0;
     this.quotaFetchPromise = null;
     this.lastQuotaSignature = '';
+    this.lastRecordedAccountQuotaSig = '';
+    this.accountQuotasMtimeMs = -1;
+    this.accountQuotasMap = this.loadAccountQuotas();
     this.initialBootScanDone = false;
     this.turnBaselines = this.loadTurnBaselines();
     this.turnQuotaSyncInFlight = false;
@@ -5026,6 +5029,19 @@ class AgyCockpitServer {
             this.applyQuota(null);
           }
         }
+        if (this.cachedQuota && Array.isArray(this.cachedQuota.groups) && this.cachedQuota.groups.length > 0) {
+          const nextSig = this.computeQuotaGroupSignature(this.cachedQuota);
+          const sigChanged = Boolean(nextSig && nextSig !== this.lastRecordedAccountQuotaSig);
+          const planAgeMs = Date.now() - (this.cachedPlanInfo.lastOkMs || 0);
+          if (forceRemote || sigChanged || !this.cachedPlanInfo.email || planAgeMs > 10000) {
+            await this.refreshUserPlanAsync(0);
+          }
+          const freshPlanAgeMs = Date.now() - (this.cachedPlanInfo.lastOkMs || 0);
+          if (this.cachedPlanInfo.email && freshPlanAgeMs <= 15000) {
+            this.recordAccountQuotaSnapshot(this.cachedPlanInfo, this.cachedQuota);
+            this.lastRecordedAccountQuotaSig = nextSig;
+          }
+        }
       } catch {} finally {
         this.quotaFetchedAtMs = Date.now();
         this.quotaFetchPromise = null;
@@ -5050,8 +5066,122 @@ class AgyCockpitServer {
     const root = fs.existsSync(pluginRoot) ? pluginRoot : fallbackRoot;
     return {
       baselinesPath: path.join(root, 'turn_baselines.json'),
-      logPath: path.join(root, 'prompt_quota_log.json')
+      logPath: path.join(root, 'prompt_quota_log.json'),
+      accountQuotasPath: path.join(fallbackRoot, 'account_quotas.json')
     };
+  }
+
+  computeQuotaGroupSignature(quota) {
+    const groups = Array.isArray(quota && quota.groups) ? quota.groups : [];
+    if (groups.length === 0) return '';
+    return groups.map((g) => {
+      const bStr = (Array.isArray(g && g.buckets) ? g.buckets : [])
+        .map((b) => `${b.windowKind || b.windowLabel || ''}:${typeof b.remainingPct === 'number' ? b.remainingPct : ''}:${Number(b.resetMs || b.resetAtMs) || 0}`)
+        .join(',');
+      return `${g.key || ''}|${g.label || ''}|${bStr}`;
+    }).join(';');
+  }
+
+  buildCompactQuotaGroups(quota) {
+    const groups = Array.isArray(quota && quota.groups) ? quota.groups : [];
+    return groups.map((g) => ({
+      key: String((g && g.key) || ''),
+      label: String((g && g.label) || 'Quota'),
+      buckets: (Array.isArray(g && g.buckets) ? g.buckets : []).map((b) => ({
+        windowKind: String((b && b.windowKind) || ''),
+        windowLabel: String((b && b.windowLabel) || ''),
+        remainingPct: typeof b.remainingPct === 'number' ? b.remainingPct : null,
+        usedPct: typeof b.usedPct === 'number' ? b.usedPct : null,
+        resetMs: Number(b.resetMs || b.resetAtMs) || 0
+      }))
+    }));
+  }
+
+  loadAccountQuotas() {
+    try {
+      const { accountQuotasPath } = this.getQuotaStoragePaths();
+      if (!fs.existsSync(accountQuotasPath)) {
+        this.accountQuotasMtimeMs = 0;
+        return {};
+      }
+      const st = fs.statSync(accountQuotasPath);
+      this.accountQuotasMtimeMs = st.mtimeMs || 0;
+      const raw = JSON.parse(fs.readFileSync(accountQuotasPath, 'utf8'));
+      if (raw && raw.version === 1 && raw.accounts && typeof raw.accounts === 'object' && !Array.isArray(raw.accounts)) {
+        return raw.accounts;
+      }
+    } catch {}
+    return {};
+  }
+
+  saveAccountQuotas() {
+    try {
+      const { accountQuotasPath } = this.getQuotaStoragePaths();
+      fs.mkdirSync(path.dirname(accountQuotasPath), { recursive: true });
+      writeJsonAtomic(accountQuotasPath, { version: 1, accounts: this.accountQuotasMap || {} });
+      try {
+        this.accountQuotasMtimeMs = fs.statSync(accountQuotasPath).mtimeMs || 0;
+      } catch {}
+    } catch {}
+  }
+
+  syncAccountQuotasFromDisk() {
+    try {
+      const { accountQuotasPath } = this.getQuotaStoragePaths();
+      if (!fs.existsSync(accountQuotasPath)) {
+        if (this.accountQuotasMtimeMs !== 0) {
+          this.accountQuotasMtimeMs = 0;
+          this.accountQuotasMap = {};
+        }
+        return;
+      }
+      const mt = fs.statSync(accountQuotasPath).mtimeMs || 0;
+      if (mt !== this.accountQuotasMtimeMs) {
+        this.accountQuotasMap = this.loadAccountQuotas();
+      }
+    } catch {}
+  }
+
+  getRememberedAccountQuotasList() {
+    this.syncAccountQuotasFromDisk();
+    return Object.values(this.accountQuotasMap || {})
+      .filter((a) => a && typeof a.email === 'string' && a.email.trim())
+      .sort((a, b) => (Number(b.updatedAtMs) || 0) - (Number(a.updatedAtMs) || 0))
+      .slice(0, 4);
+  }
+
+  recordAccountQuotaSnapshot(planInfo, quota) {
+    const email = String((planInfo && planInfo.email) || '').trim().toLowerCase();
+    if (!email || !quota || !Array.isArray(quota.groups) || quota.groups.length === 0) return;
+    this.syncAccountQuotasFromDisk();
+    const map = { ...(this.accountQuotasMap || {}) };
+    map[email] = {
+      email,
+      userName: String((planInfo && planInfo.userName) || '').trim(),
+      planName: String((planInfo && planInfo.planName) || '').trim(),
+      updatedAtMs: Date.now(),
+      groups: this.buildCompactQuotaGroups(quota)
+    };
+    const sorted = Object.values(map)
+      .filter((a) => a && typeof a.email === 'string' && a.email.trim())
+      .sort((a, b) => (Number(b.updatedAtMs) || 0) - (Number(a.updatedAtMs) || 0))
+      .slice(0, 4);
+    const pruned = {};
+    for (const item of sorted) pruned[item.email] = item;
+    this.accountQuotasMap = pruned;
+    this.saveAccountQuotas();
+  }
+
+  forgetAccountQuota(email) {
+    const key = String(email || '').trim().toLowerCase();
+    if (!key) return this.getRememberedAccountQuotasList();
+    this.syncAccountQuotasFromDisk();
+    if (this.accountQuotasMap && Object.prototype.hasOwnProperty.call(this.accountQuotasMap, key)) {
+      delete this.accountQuotasMap[key];
+      this.saveAccountQuotas();
+      this.stateVersion += 1;
+    }
+    return this.getRememberedAccountQuotasList();
   }
 
   loadTurnBaselines() {
@@ -5205,7 +5335,7 @@ class AgyCockpitServer {
 
   refreshUserPlanAsync(maxAgeMs = 120000) {
     if (this.planFetchPromise) return this.planFetchPromise;
-    if (this.cachedPlanInfo.fetchedAtMs > 0 && Date.now() - this.cachedPlanInfo.fetchedAtMs < maxAgeMs) {
+    if (maxAgeMs > 0 && this.cachedPlanInfo.fetchedAtMs > 0 && Date.now() - this.cachedPlanInfo.fetchedAtMs < maxAgeMs) {
       return Promise.resolve(this.cachedPlanInfo);
     }
     this.planFetchPromise = (async () => {
@@ -5215,11 +5345,13 @@ class AgyCockpitServer {
         }, 5000);
         const us = res && res.userStatus;
         if (us) {
+          const nowMs = Date.now();
           this.cachedPlanInfo = {
             planName: (us.planStatus && us.planStatus.planInfo && us.planStatus.planInfo.planName) || '',
             email: us.email || '',
             userName: us.name || '',
-            fetchedAtMs: Date.now()
+            fetchedAtMs: nowMs,
+            lastOkMs: us.email ? nowMs : (this.cachedPlanInfo.lastOkMs || 0)
           };
         } else {
           this.cachedPlanInfo.fetchedAtMs = Date.now();
@@ -7074,6 +7206,8 @@ class AgyCockpitServer {
       availableModels: this.cachedModelsCatalog.models,
       defaultModelEnum: this.cachedModelsCatalog.defaultModelEnum || '',
       quota: this.cachedQuota,
+      plan: this.cachedPlanInfo,
+      accountQuotas: this.getRememberedAccountQuotasList(),
       diagnostics: this.getDiagnosticsStatusPayload(query),
       pluginUpdate: this.getPluginUpdatePayload(),
       workspaces,
@@ -7752,7 +7886,8 @@ class AgyCockpitServer {
             : null
         } : exactStub,
         quota: statusPayload.quota || this.cachedQuota || null,
-        plan: this.cachedPlanInfo
+        plan: this.cachedPlanInfo,
+        accountQuotas: this.getRememberedAccountQuotasList()
       });
       return;
     }
@@ -7760,7 +7895,20 @@ class AgyCockpitServer {
     if (req.method === 'GET' && pathname === '/api/quota') {
       const forceRemote = query.refresh === '1';
       const quota = await this.refreshQuotaSummary({ maxAgeMs: forceRemote ? 5000 : 60000, forceRemote });
-      sendJson(res, 200, { quota: quota || null, version: this.stateVersion });
+      sendJson(res, 200, {
+        quota: quota || null,
+        plan: this.cachedPlanInfo,
+        accountQuotas: this.getRememberedAccountQuotasList(),
+        version: this.stateVersion
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/api/account-quotas/forget') {
+      const body = await readJsonBody(req);
+      const email = body && typeof body.email === 'string' ? body.email : '';
+      const accountQuotas = this.forgetAccountQuota(email);
+      sendJson(res, 200, { ok: true, accountQuotas });
       return;
     }
 
