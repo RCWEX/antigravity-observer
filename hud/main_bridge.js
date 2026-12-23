@@ -982,6 +982,74 @@
       };
     }
 
+    function scaleTokenBreakdown(rawBreakdown, realInputTokens, realTotalTokens) {
+      if (!rawBreakdown || !Array.isArray(rawBreakdown.groups) || rawBreakdown.groups.length === 0) {
+        return rawBreakdown || null;
+      }
+      const estSum = rawBreakdown.groups.reduce((acc, g) => acc + (Number(g && g.numTokens) || 0), 0);
+      const estTotal = (Number(rawBreakdown.totalTokens) > 0 ? Number(rawBreakdown.totalTokens) : estSum) || 0;
+      const targetTotal = Number(realTotalTokens) > 0 ? Math.round(Number(realTotalTokens)) : 0;
+      const targetInput = Number(realInputTokens) > 0 ? Math.round(Number(realInputTokens)) : targetTotal;
+      if (!(targetTotal > 0) || !(estTotal > 0)) {
+        return rawBreakdown;
+      }
+
+      const chatIdx = rawBreakdown.groups.findIndex((g) => (
+        g && (g.type === 'TOKEN_TYPE_CHAT_MESSAGES' || /^chat\s*messages?$/i.test(String(g.name || '').trim()))
+      ));
+
+      let scaledGroups;
+      if (chatIdx >= 0) {
+        let nonChatScale = targetInput / estTotal;
+        const rawNonChat = rawBreakdown.groups.map((g, idx) => (
+          idx === chatIdx ? 0 : Math.max(0, Number(g && g.numTokens) || 0)
+        ));
+        let scaledNonChat = rawNonChat.map((n, idx) => (idx === chatIdx ? 0 : Math.round(n * nonChatScale)));
+        let nonChatSum = scaledNonChat.reduce((acc, n) => acc + n, 0);
+        if (nonChatSum > targetTotal && nonChatSum > 0) {
+          nonChatScale *= targetTotal / nonChatSum;
+          scaledNonChat = rawNonChat.map((n, idx) => (idx === chatIdx ? 0 : Math.round(n * nonChatScale)));
+          nonChatSum = scaledNonChat.reduce((acc, n) => acc + n, 0);
+        }
+        const chatTokens = Math.max(0, targetTotal - nonChatSum);
+        scaledGroups = rawBreakdown.groups.map((g, idx) => {
+          const rawChildren = Array.isArray(g && g.children) ? g.children : [];
+          if (idx === chatIdx) {
+            const rawChatNum = Number(g && g.numTokens) || 0;
+            const chatChildScale = rawChatNum > 0 ? (chatTokens / rawChatNum) : 0;
+            return {
+              ...g,
+              numTokens: chatTokens,
+              children: rawChildren.map((c) => ({ ...c, numTokens: Math.round((Number(c && c.numTokens) || 0) * chatChildScale) }))
+            };
+          }
+          return {
+            ...g,
+            numTokens: scaledNonChat[idx],
+            children: rawChildren.map((c) => ({ ...c, numTokens: Math.round((Number(c && c.numTokens) || 0) * nonChatScale) }))
+          };
+        });
+      } else {
+        const allScale = targetTotal / estTotal;
+        scaledGroups = rawBreakdown.groups.map((g) => {
+          const rawChildren = Array.isArray(g && g.children) ? g.children : [];
+          return {
+            ...g,
+            numTokens: Math.round((Number(g && g.numTokens) || 0) * allScale),
+            children: rawChildren.map((c) => ({ ...c, numTokens: Math.round((Number(c && c.numTokens) || 0) * allScale) }))
+          };
+        });
+      }
+
+      return {
+        ...rawBreakdown,
+        totalTokens: targetTotal,
+        estimatedTotalTokens: estTotal,
+        scaled: true,
+        groups: scaledGroups
+      };
+    }
+
     function parseFallbackTranscript(convId) {
       const out = {
         id: convId,
@@ -992,6 +1060,7 @@
         outputTokens: 0,
         totalTokens: 0,
         contextTokens: 0,
+        contextInputTokens: 0,
         compactions: 0,
         cacheHitPct: null,
         tokPerSec: 0,
@@ -1008,34 +1077,77 @@
         let lastHasTools = false;
         let lastPlannerCreatedMs = 0;
         let lastOut = 0;
+        let lastParsedStepIndex = -1;
+        let lastPlannerStepTok = null;
+        let baseContextTokens = 0;
+        let firstPrompt = '';
         for (const ln of lines) {
           const s = ln.trim();
           if (!s) continue;
           try {
             const obj = JSON.parse(s);
-            if (typeof obj.step_index === 'number' && obj.step_index + 1 > out.steps) {
-              out.steps = obj.step_index + 1;
+            const stepIdx = typeof obj.step_index === 'number' ? obj.step_index : -1;
+            const isRepeatStep = stepIdx >= 0 && stepIdx === lastParsedStepIndex;
+            if (stepIdx >= 0 && stepIdx + 1 > out.steps) {
+              out.steps = stepIdx + 1;
             }
             const t = obj.type || '';
             lastStepType = t;
             lastStepStatus = obj.status || '';
             lastHasTools = Array.isArray(obj.tool_calls) && obj.tool_calls.length > 0;
-            if (t === 'USER_INPUT') out.rounds += 1;
-            else if (t === 'CHECKPOINT') out.compactions += 1;
-            else if (t === 'PLANNER_RESPONSE') {
-              const i = Number(obj.input_tokens) || 0;
-              const c = Number(obj.cache_read_tokens) || 0;
-              const o = Number(obj.output_tokens) || 0;
-              out.inputTokens += i;
-              out.cacheReadTokens += c;
-              out.outputTokens += o;
-              if (i + c > 0) out.contextTokens = i + c;
+            if (t === 'USER_INPUT') {
+              if (!isRepeatStep) {
+                out.rounds += 1;
+                if (!firstPrompt && typeof obj.content === 'string' && obj.content.trim()) {
+                  firstPrompt = obj.content.trim();
+                }
+              }
+            } else if (t === 'CHECKPOINT') {
+              if (!isRepeatStep) {
+                out.compactions += 1;
+                const content = typeof obj.content === 'string' ? obj.content : '';
+                const truncMatch = /<truncated\s+(\d+)\s+bytes>/i.exec(content);
+                const extraBytes = truncMatch ? (parseInt(truncMatch[1], 10) || 0) : 0;
+                const summaryTokens = Math.max(500, Math.round((content.length + extraBytes) / 4));
+                const baseTok = baseContextTokens > 0 ? baseContextTokens : 21000;
+                const estimatedPostCompact = baseTok + summaryTokens;
+                out.contextTokens = out.contextTokens > 0
+                  ? Math.min(out.contextTokens, estimatedPostCompact)
+                  : estimatedPostCompact;
+                out.contextInputTokens = out.contextTokens;
+              }
+            } else if (t === 'PLANNER_RESPONSE') {
+              const i = Number(obj.input_tokens) > 0 ? Number(obj.input_tokens) : 0;
+              const c = Number(obj.cache_read_tokens) > 0 ? Number(obj.cache_read_tokens) : 0;
+              const o = Number(obj.output_tokens) > 0 ? Number(obj.output_tokens) : 0;
+              const prevTok = (isRepeatStep && lastPlannerStepTok) ? lastPlannerStepTok : { i: 0, c: 0, o: 0 };
+              const effI = i > 0 ? i : prevTok.i;
+              const effC = c > 0 ? c : prevTok.c;
+              const effO = o > 0 ? o : prevTok.o;
+              const deltaI = effI - prevTok.i;
+              const deltaC = effC - prevTok.c;
+              const deltaO = effO - prevTok.o;
+              out.inputTokens = Math.max(0, out.inputTokens + deltaI);
+              out.cacheReadTokens = Math.max(0, out.cacheReadTokens + deltaC);
+              out.outputTokens = Math.max(0, out.outputTokens + deltaO);
+              lastPlannerStepTok = { i: effI, c: effC, o: effO };
+              const effInTot = effI + effC;
+              const effCtxTot = effInTot + effO;
+              if (effCtxTot > 0) {
+                if (!baseContextTokens && effInTot > 0) {
+                  const firstPromptTok = firstPrompt ? Math.round(firstPrompt.length / 4) : 0;
+                  baseContextTokens = Math.max(4000, effInTot - firstPromptTok);
+                }
+                out.contextInputTokens = effInTot;
+                out.contextTokens = effCtxTot;
+              }
               if (obj.created_at) {
                 const ms = Date.parse(obj.created_at);
                 if (ms > 0) lastPlannerCreatedMs = ms;
               }
-              if (o > 0) lastOut = o;
+              if (effO > 0) lastOut = effO;
             }
+            if (stepIdx >= 0) lastParsedStepIndex = stepIdx;
           } catch {}
         }
         out.totalTokens = out.inputTokens + out.cacheReadTokens + out.outputTokens;
@@ -1405,7 +1517,7 @@
           fallbackMetaCache.set(convId, { ts: now, steps: parsed.steps, data: gm });
         }
 
-        const ctxTok = Math.max(parsed.contextTokens, gm.estimatedTokensUsed || 0);
+        const ctxTok = parsed.contextTokens > 0 ? parsed.contextTokens : (gm.estimatedTokensUsed || 0);
         const ctxMax = gm.maxContextTokens || 0;
         const zeroConvPct = (parsed.steps === 0 && ctxTok === 0) ? 0 : null;
         const waitHit = waitingProjects.find((w) => w.convId === convId) || null;
@@ -1440,7 +1552,9 @@
             id: parsed.compactions >= 10 ? 'polluted' : (parsed.compactions >= 6 ? 'heavy' : (parsed.compactions >= 3 ? 'warm' : 'fresh')),
             label: parsed.compactions >= 10 ? 'Polluted' : (parsed.compactions >= 6 ? 'Heavy' : (parsed.compactions >= 3 ? 'Warm' : 'Fresh'))
           },
-          tokenBreakdown: gm.tokenBreakdown || null
+          tokenBreakdown: gm.tokenBreakdown
+            ? scaleTokenBreakdown(gm.tokenBreakdown, parsed.contextInputTokens || 0, ctxTok)
+            : null
         };
       }
 

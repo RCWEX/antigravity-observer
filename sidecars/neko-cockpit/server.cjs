@@ -736,6 +736,74 @@ function classifyToolCategory(toolName) {
   return 'subagents_mcp';
 }
 
+function scaleTokenBreakdown(rawBreakdown, realInputTokens, realTotalTokens) {
+  if (!rawBreakdown || !Array.isArray(rawBreakdown.groups) || rawBreakdown.groups.length === 0) {
+    return rawBreakdown || null;
+  }
+  const estSum = rawBreakdown.groups.reduce((acc, g) => acc + (Number(g && g.numTokens) || 0), 0);
+  const estTotal = (Number(rawBreakdown.totalTokens) > 0 ? Number(rawBreakdown.totalTokens) : estSum) || 0;
+  const targetTotal = Number(realTotalTokens) > 0 ? Math.round(Number(realTotalTokens)) : 0;
+  const targetInput = Number(realInputTokens) > 0 ? Math.round(Number(realInputTokens)) : targetTotal;
+  if (!(targetTotal > 0) || !(estTotal > 0)) {
+    return rawBreakdown;
+  }
+
+  const chatIdx = rawBreakdown.groups.findIndex((g) => (
+    g && (g.type === 'TOKEN_TYPE_CHAT_MESSAGES' || /^chat\s*messages?$/i.test(String(g.name || '').trim()))
+  ));
+
+  let scaledGroups;
+  if (chatIdx >= 0) {
+    let nonChatScale = targetInput / estTotal;
+    const rawNonChat = rawBreakdown.groups.map((g, idx) => (
+      idx === chatIdx ? 0 : Math.max(0, Number(g && g.numTokens) || 0)
+    ));
+    let scaledNonChat = rawNonChat.map((n, idx) => (idx === chatIdx ? 0 : Math.round(n * nonChatScale)));
+    let nonChatSum = scaledNonChat.reduce((acc, n) => acc + n, 0);
+    if (nonChatSum > targetTotal && nonChatSum > 0) {
+      nonChatScale *= targetTotal / nonChatSum;
+      scaledNonChat = rawNonChat.map((n, idx) => (idx === chatIdx ? 0 : Math.round(n * nonChatScale)));
+      nonChatSum = scaledNonChat.reduce((acc, n) => acc + n, 0);
+    }
+    const chatTokens = Math.max(0, targetTotal - nonChatSum);
+    scaledGroups = rawBreakdown.groups.map((g, idx) => {
+      const rawChildren = Array.isArray(g && g.children) ? g.children : [];
+      if (idx === chatIdx) {
+        const rawChatNum = Number(g && g.numTokens) || 0;
+        const chatChildScale = rawChatNum > 0 ? (chatTokens / rawChatNum) : 0;
+        return {
+          ...g,
+          numTokens: chatTokens,
+          children: rawChildren.map((c) => ({ ...c, numTokens: Math.round((Number(c && c.numTokens) || 0) * chatChildScale) }))
+        };
+      }
+      return {
+        ...g,
+        numTokens: scaledNonChat[idx],
+        children: rawChildren.map((c) => ({ ...c, numTokens: Math.round((Number(c && c.numTokens) || 0) * nonChatScale) }))
+      };
+    });
+  } else {
+    const allScale = targetTotal / estTotal;
+    scaledGroups = rawBreakdown.groups.map((g) => {
+      const rawChildren = Array.isArray(g && g.children) ? g.children : [];
+      return {
+        ...g,
+        numTokens: Math.round((Number(g && g.numTokens) || 0) * allScale),
+        children: rawChildren.map((c) => ({ ...c, numTokens: Math.round((Number(c && c.numTokens) || 0) * allScale) }))
+      };
+    });
+  }
+
+  return {
+    ...rawBreakdown,
+    totalTokens: targetTotal,
+    estimatedTotalTokens: estTotal,
+    scaled: true,
+    groups: scaledGroups
+  };
+}
+
 function buildContextBreakdownForTranscript(convId, transcriptPath, entry, observedCeiling) {
   const categoriesMap = {
     file_reads_search: { id: 'file_reads_search', label: 'File Reads & Search', count: 0, bytes: 0, estTokens: 0 },
@@ -811,6 +879,7 @@ function buildContextBreakdownForTranscript(convId, transcriptPath, entry, obser
   let firstPlannerTotal = 0;
   let firstPlannerCacheRead = 0;
   let lastPlannerTotal = 0;
+  let lastPlannerInput = 0;
   let activePromptsCount = 0;
   let activePlannerStepsCount = 0;
   let activeToolCallsCount = 0;
@@ -858,13 +927,16 @@ function buildContextBreakdownForTranscript(convId, transcriptPath, entry, obser
         }
         const inTok = typeof step.input_tokens === 'number' && step.input_tokens > 0 ? step.input_tokens : 0;
         const cacheTok = typeof step.cache_read_tokens === 'number' && step.cache_read_tokens > 0 ? step.cache_read_tokens : 0;
-        const stepTotalTok = inTok + cacheTok;
+        const outTok = typeof step.output_tokens === 'number' && step.output_tokens > 0 ? step.output_tokens : 0;
+        const stepInputTok = inTok + cacheTok;
+        const stepTotalTok = stepInputTok + outTok;
         if (stepTotalTok > 0) {
           if (firstPlannerTotal === 0) {
             firstPlannerTotal = stepTotalTok;
             firstPlannerCacheRead = cacheTok;
           }
           lastPlannerTotal = stepTotalTok;
+          lastPlannerInput = stepInputTok;
         }
       }
 
@@ -996,6 +1068,9 @@ function buildContextBreakdownForTranscript(convId, transcriptPath, entry, obser
 
   const effectiveCompactCount = Math.max(totalCheckpoints, (entry && entry.compactCount) || 0);
   const currentTokens = lastPlannerTotal > 0 ? lastPlannerTotal : ((entry && entry.currentTokens) || 0);
+  const currentInputTokens = lastPlannerInput > 0
+    ? lastPlannerInput
+    : ((entry && (entry.currentInputTokens || entry.lastPlannerInputTokens)) || 0);
   let baseTokens = firstPlannerTotal > 0
     ? firstPlannerTotal
     : (currentTokens > 0 ? currentTokens : ((entry && entry.baseContextTokens) || 0));
@@ -1034,6 +1109,7 @@ function buildContextBreakdownForTranscript(convId, transcriptPath, entry, obser
     compactCount: effectiveCompactCount,
     lastCompactMs: (entry && entry.lastCompactMs) || 0,
     currentTokens,
+    currentInputTokens,
     observedCeiling: ceiling,
     ceilingExceeded,
     contextRatio,
@@ -1114,7 +1190,9 @@ function createEmptyEntry(convId) {
     promptsSinceLastCompact: 0,
     promptCount: 0,
     currentTokens: 0,
+    currentInputTokens: 0,
     lastPlannerTokens: 0,
+    lastPlannerInputTokens: 0,
     baseContextTokens: 0,
     totalInputTokens: 0,
     totalCacheReadTokens: 0,
@@ -1494,21 +1572,24 @@ function processTranscriptLine(entry, line, isFirstLine, fallbackMtimeMs = 0) {
     const inTok = typeof obj.input_tokens === 'number' && obj.input_tokens > 0 ? obj.input_tokens : 0;
     const cacheTok = typeof obj.cache_read_tokens === 'number' && obj.cache_read_tokens > 0 ? obj.cache_read_tokens : 0;
     const outTok = typeof obj.output_tokens === 'number' && obj.output_tokens > 0 ? obj.output_tokens : 0;
-    const totalTok = inTok + cacheTok;
-    if (totalTok > 0) {
-      if (!entry.baseContextTokens) {
-        const firstPromptTok = entry.firstPrompt ? Math.round(entry.firstPrompt.length / 4) : 0;
-        entry.baseContextTokens = Math.max(4000, totalTok - firstPromptTok);
-      }
-      entry.lastPlannerTokens = totalTok;
-      entry.currentTokens = totalTok;
-    }
     const prevTok = (isRepeatStep && entry.lastPlannerStepTok)
       ? entry.lastPlannerStepTok
       : { inTok: 0, cacheTok: 0, outTok: 0 };
     const effInTok = inTok > 0 ? inTok : prevTok.inTok;
     const effCacheTok = cacheTok > 0 ? cacheTok : prevTok.cacheTok;
     const effOutTok = outTok > 0 ? outTok : prevTok.outTok;
+    const effInputTotal = effInTok + effCacheTok;
+    const effContextTotal = effInputTotal + effOutTok;
+    if (effContextTotal > 0) {
+      if (!entry.baseContextTokens && effInputTotal > 0) {
+        const firstPromptTok = entry.firstPrompt ? Math.round(entry.firstPrompt.length / 4) : 0;
+        entry.baseContextTokens = Math.max(4000, effInputTotal - firstPromptTok);
+      }
+      entry.lastPlannerInputTokens = effInputTotal;
+      entry.lastPlannerTokens = effContextTotal;
+      entry.currentInputTokens = effInputTotal;
+      entry.currentTokens = effContextTotal;
+    }
     const deltaIn = effInTok - prevTok.inTok;
     const deltaCache = effCacheTok - prevTok.cacheTok;
     const deltaOut = effOutTok - prevTok.outTok;
@@ -1675,6 +1756,7 @@ function processTranscriptLine(entry, line, isFirstLine, fallbackMtimeMs = 0) {
     entry.currentTokens = entry.lastPlannerTokens > 0
       ? Math.min(entry.lastPlannerTokens, estimatedPostCompact)
       : estimatedPostCompact;
+    entry.currentInputTokens = entry.currentTokens;
     const isTruncatedContent =
       (Array.isArray(obj.truncated_fields) && obj.truncated_fields.includes('content')) ||
       content.includes('\n<truncated ');
@@ -3373,23 +3455,25 @@ class AgyCockpitServer {
     if (isFile(this.indexCachePath)) {
       try {
         const raw = JSON.parse(fs.readFileSync(this.indexCachePath, 'utf-8'));
-        if (raw && raw.version === 17 && Array.isArray(raw.entries)) {
+        if (raw && raw.version >= 17 && raw.version <= 20 && Array.isArray(raw.entries)) {
           this.migratedUnreadFlags = new Set();
           for (const item of raw.entries) {
             if (item && typeof item.id === 'string' && item.markedAsUnread) {
               this.migratedUnreadFlags.add(item.id);
             }
           }
-        } else if (raw && (raw.version === 18 || raw.version === 19 || raw.version === 20) && Array.isArray(raw.entries)) {
+        } else if (raw && raw.version === 21 && Array.isArray(raw.entries)) {
           const isV19Plus = raw.version >= 19;
           const curTzOffset = new Date().getTimezoneOffset();
-          const hasMatchingTz = raw.version === 20 && raw.tzOffsetMin === curTzOffset;
+          const hasMatchingTz = raw.tzOffsetMin === curTzOffset;
           let needsResave = !hasMatchingTz;
           for (const item of raw.entries) {
             if (item && typeof item.id === 'string') {
               item.lastLineOffset = typeof item.lastLineOffset === 'number' ? item.lastLineOffset : 0;
               item.lastParsedStepIndex = typeof item.lastParsedStepIndex === 'number' ? item.lastParsedStepIndex : -1;
               item.lastPlannerStepTok = item.lastPlannerStepTok && typeof item.lastPlannerStepTok === 'object' ? item.lastPlannerStepTok : null;
+              item.currentInputTokens = typeof item.currentInputTokens === 'number' ? item.currentInputTokens : 0;
+              item.lastPlannerInputTokens = typeof item.lastPlannerInputTokens === 'number' ? item.lastPlannerInputTokens : 0;
               item.lastHandoffRequestStepIndex = typeof item.lastHandoffRequestStepIndex === 'number' ? item.lastHandoffRequestStepIndex : -1;
               item.lastHandoffStepIndex = typeof item.lastHandoffStepIndex === 'number' ? item.lastHandoffStepIndex : -1;
               item.lastHandoffCompletedStepIndex = typeof item.lastHandoffCompletedStepIndex === 'number' ? item.lastHandoffCompletedStepIndex : -1;
@@ -3455,7 +3539,7 @@ class AgyCockpitServer {
     try {
       const entries = [...this.convCache.values()];
       writeJsonAtomic(this.indexCachePath, {
-        version: 20,
+        version: 21,
         tzOffsetMin: new Date().getTimezoneOffset(),
         savedAt: Date.now(),
         entries
@@ -6373,11 +6457,12 @@ class AgyCockpitServer {
     const localCeiling = computeMedian((entry.compactTriggerTokens || []).slice(-10));
     const observedCeiling = localCeiling || globalObservedCeiling || 0;
     const currentTokens = entry.currentTokens || 0;
+    const currentInputTokens = entry.currentInputTokens || entry.lastPlannerInputTokens || 0;
     const ceilingExceeded = observedCeiling > 0 && currentTokens > observedCeiling;
     const gm = this.genMetaCache.get(entry.id) || null;
     const lsMeta = this.lsTrajectoryMeta.get(entry.id) || null;
     const serverMaxTokens = (gm && gm.maxContextTokens > 0) ? gm.maxContextTokens : 0;
-    const effectiveCurrentTokens = Math.max(currentTokens, (gm && gm.estimatedTokensUsed) || 0);
+    const effectiveCurrentTokens = currentTokens > 0 ? currentTokens : ((gm && gm.estimatedTokensUsed) || 0);
     const effectiveCeiling = serverMaxTokens || observedCeiling;
     const effectiveExceeded = !serverMaxTokens && observedCeiling > 0 && effectiveCurrentTokens > observedCeiling;
     const contextRatio = effectiveCeiling > 0 && !effectiveExceeded
@@ -6446,6 +6531,7 @@ class AgyCockpitServer {
       verbatimPrompts,
       compactedPrompts,
       currentTokens: effectiveCurrentTokens,
+      currentInputTokens,
       rawTranscriptTokens: currentTokens,
       totalInputTokens: entry.totalInputTokens || 0,
       totalCacheReadTokens: entry.totalCacheReadTokens || 0,
@@ -7122,13 +7208,23 @@ class AgyCockpitServer {
       if (gm.maxContextTokens > 0) {
         body.observedCeiling = gm.maxContextTokens;
         body.serverMaxContextTokens = gm.maxContextTokens;
-        body.ceilingExceeded = false;
         body.contextSource = 'server';
       }
-      if (gm.estimatedTokensUsed > 0) {
-        body.currentTokens = Math.max(body.currentTokens || 0, gm.estimatedTokensUsed);
+      if (!(body.currentTokens > 0) && gm.estimatedTokensUsed > 0) {
+        body.currentTokens = gm.estimatedTokensUsed;
       }
-      if (gm.tokenBreakdown) body.serverTokenBreakdown = gm.tokenBreakdown;
+      const effCeil = body.observedCeiling || 0;
+      body.ceilingExceeded = !body.serverMaxContextTokens && effCeil > 0 && (body.currentTokens || 0) > effCeil;
+      body.contextRatio = effCeil > 0 && !body.ceilingExceeded
+        ? Math.min(1, (body.currentTokens || 0) / effCeil)
+        : null;
+      if (gm.tokenBreakdown) {
+        body.serverTokenBreakdown = scaleTokenBreakdown(
+          gm.tokenBreakdown,
+          body.currentInputTokens || 0,
+          body.currentTokens || 0
+        );
+      }
       body.tokPerSec = gm.tokPerSec || 0;
       body.ttftMs = gm.ttftMs || 0;
     }
@@ -7651,7 +7747,9 @@ class AgyCockpitServer {
           compactedPrompts: activeCard.compactedPrompts || 0,
           subagentCount: Array.isArray(activeCard.subagents) ? activeCard.subagents.length : 0,
           subagentTokens: activeCard.subagentTokens || 0,
-          tokenBreakdown: gm ? gm.tokenBreakdown : null
+          tokenBreakdown: (gm && gm.tokenBreakdown)
+            ? scaleTokenBreakdown(gm.tokenBreakdown, activeCard.currentInputTokens || 0, activeCard.currentTokens || 0)
+            : null
         } : exactStub,
         quota: statusPayload.quota || this.cachedQuota || null,
         plan: this.cachedPlanInfo
