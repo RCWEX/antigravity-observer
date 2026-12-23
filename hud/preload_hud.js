@@ -31,6 +31,26 @@
       '别戳太用力啦……会变笨的喵 ><'
     ];
 
+    const mkIco = (inner, size = 13) =>
+      `<svg class="gn-ui-ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+    const ICONS = {
+      sparkle: mkIco('<path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2L12 3z"/>', 13),
+      layers: mkIco('<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>', 13),
+      activity: mkIco('<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>', 13),
+      zap: mkIco('<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>', 13),
+      search: mkIco('<circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>', 13),
+      refresh: mkIco('<path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/>', 12),
+      settings: mkIco('<line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="11" cy="18" r="2"/>', 13),
+      calendar: mkIco('<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>', 13),
+      type: mkIco('<polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/>', 13),
+      wrench: mkIco('<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>', 12.5),
+      book: mkIco('<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>', 12.5),
+      flame: mkIco('<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>', 12.5),
+      file: mkIco('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>', 12.5),
+      users: mkIco('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>', 12),
+      close: mkIco('<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>', 13)
+    };
+
     const CSS = `
 /* Antigravity Observer In-Window HUD + Gemini Catgirl Corner Widget */
 #${IDS.stats} {
@@ -86,8 +106,22 @@
   font-weight: 600;
 }
 
+.gn-ui-ico {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  opacity: 0.72;
+  display: inline-block;
+  vertical-align: -2px;
+}
+.gn-ico-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
 .gn-bar-row {
-  margin-bottom: 6px;
+  margin-bottom: 7px;
 }
 .gn-bar-meta {
   display: flex;
@@ -95,12 +129,12 @@
   align-items: center;
   gap: 8px;
   font-size: 11px;
-  margin-bottom: 3px;
+  margin-bottom: 4px;
 }
 .gn-bar-track {
-  height: 6px;
+  height: 4px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--foreground, #fff) 10%, transparent);
+  background: color-mix(in srgb, var(--foreground, #fff) 9%, transparent);
   overflow: hidden;
 }
 .gn-bar-fill {
@@ -109,33 +143,78 @@
   transition: width 0.25s ease, background 0.25s ease;
 }
 .gn-kv-k {
-  font-size: 10px;
-  color: var(--muted-foreground, #94a3b8);
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted-foreground, #8e8e93);
 }
 .gn-kv-v {
-  font-size: 12px;
-  font-weight: 700;
-  margin-top: 1px;
+  font-size: 13.5px;
+  font-weight: 600;
+  margin-top: 3px;
+  letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
 }
 .gn-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   padding: 3px 8px;
   border-radius: 6px;
   font-size: 11px;
-  border: 1px solid color-mix(in srgb, var(--border, #ffffff24) 90%, transparent);
-  background: transparent;
+  font-weight: 500;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  background: color-mix(in srgb, var(--foreground, #fff) 3%, transparent);
   color: inherit;
   cursor: pointer;
-  transition: background 0.14s ease, border-color 0.14s ease;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 .gn-chip:hover {
-  border-color: rgba(139, 92, 246, 0.65);
-  background: rgba(139, 92, 246, 0.12);
+  border-color: color-mix(in srgb, var(--foreground, #fff) 22%, transparent);
+  background: color-mix(in srgb, var(--foreground, #fff) 8%, transparent);
 }
 .gn-chip.is-active {
-  background: #7c3aed;
-  color: #fff;
-  border-color: #7c3aed;
+  background: var(--foreground, #ededed);
+  color: var(--background, #111113);
+  border-color: transparent;
+  font-weight: 600;
+}
+.gn-icon-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted-foreground, #8e8e93);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.gn-icon-btn:hover {
+  background: color-mix(in srgb, var(--foreground, #fff) 8%, transparent);
+  color: var(--foreground, #ededed);
+}
+.gn-select {
+  height: 28px;
+  max-width: 340px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+  background: color-mix(in srgb, var(--foreground, #fff) 4%, transparent);
+  color: inherit;
+  font-size: 12px;
+  outline: none;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.gn-select:hover,
+.gn-select:focus {
+  border-color: color-mix(in srgb, var(--foreground, #fff) 26%, transparent);
+  background: color-mix(in srgb, var(--foreground, #fff) 7%, transparent);
 }
 
 /* ---- Bottom-Right Gemini Catgirl Corner Widget ---- */
@@ -486,23 +565,48 @@
   position: absolute;
   bottom: calc(100% + 6px);
   right: 8px;
-  width: 306px;
+  width: 312px;
   max-width: calc(100vw - 20px);
   max-height: min(76vh, 540px);
   overflow-y: auto;
-  padding: 11px 12px;
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--card, #141724) 96%, #121526);
-  color: var(--foreground, #f8fafc);
-  border: 1px solid rgba(167, 139, 250, 0.38);
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.44);
-  backdrop-filter: blur(16px);
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--foreground, #fff) 16%, transparent) transparent;
+  padding: 12px 13px;
+  border-radius: 12px;
+  background: var(--popover, var(--card, #161618));
+  color: var(--popover-foreground, var(--foreground, #ededed));
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.44), 0 0 0 1px color-mix(in srgb, var(--foreground, #fff) 4%, transparent);
+  backdrop-filter: blur(18px);
+  -webkit-font-smoothing: antialiased;
   z-index: 12;
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
   transform: translateY(8px) scale(0.97);
   transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s ease;
+}
+#${IDS.petRoot} .gn-panel::-webkit-scrollbar,
+.gn-modal-body::-webkit-scrollbar,
+.gn-dialogue-list::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+#${IDS.petRoot} .gn-panel::-webkit-scrollbar-track,
+.gn-modal-body::-webkit-scrollbar-track,
+.gn-dialogue-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+#${IDS.petRoot} .gn-panel::-webkit-scrollbar-thumb,
+.gn-modal-body::-webkit-scrollbar-thumb,
+.gn-dialogue-list::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--foreground, #fff) 16%, transparent);
+  border-radius: 999px;
+}
+#${IDS.petRoot} .gn-panel::-webkit-scrollbar-thumb:hover,
+.gn-modal-body::-webkit-scrollbar-thumb:hover,
+.gn-dialogue-list::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--foreground, #fff) 28%, transparent);
 }
 #${IDS.petRoot}.is-left .gn-panel {
   right: auto;
@@ -524,56 +628,72 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid color-mix(in srgb, var(--border, rgba(255,255,255,0.12)) 85%, transparent);
+  gap: 8px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.08));
 }
 .gn-card-title {
   display: flex;
   align-items: center;
   gap: 6px;
   font-size: 12.5px;
-  font-weight: 800;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   min-width: 0;
 }
 .gn-state-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: 10px;
-  font-weight: 700;
-  padding: 1px 6px;
+  font-weight: 500;
+  padding: 1px 7px;
   border-radius: 999px;
-  background: rgba(139, 92, 246, 0.18);
-  color: color-mix(in srgb, #8b5cf6 55%, var(--foreground, #e9d5ff));
-  border: 1px solid rgba(139, 92, 246, 0.38);
+  background: color-mix(in srgb, var(--foreground, #fff) 6%, transparent);
+  color: var(--muted-foreground, #a1a1aa);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
   white-space: nowrap;
 }
+.gn-state-tag::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: #71717a;
+  flex-shrink: 0;
+}
 .gn-state-tag.is-eat {
-  background: rgba(245, 158, 11, 0.18);
-  color: color-mix(in srgb, #f59e0b 65%, var(--foreground, #fef3c7));
-  border-color: rgba(245, 158, 11, 0.42);
+  background: rgba(245, 158, 11, 0.12);
+  color: color-mix(in srgb, #f59e0b 75%, var(--foreground, #fef3c7));
+  border-color: rgba(245, 158, 11, 0.3);
 }
+.gn-state-tag.is-eat::before { background: #f59e0b; }
 .gn-state-tag.is-xd {
-  background: rgba(236, 72, 153, 0.18);
-  color: color-mix(in srgb, #ec4899 65%, var(--foreground, #fce7f3));
-  border-color: rgba(236, 72, 153, 0.42);
+  background: rgba(236, 72, 153, 0.12);
+  color: color-mix(in srgb, #ec4899 72%, var(--foreground, #fce7f3));
+  border-color: rgba(236, 72, 153, 0.3);
 }
+.gn-state-tag.is-xd::before { background: #ec4899; }
 .gn-state-tag.is-grin {
-  background: rgba(16, 185, 129, 0.18);
-  color: color-mix(in srgb, #10b981 65%, var(--foreground, #d1fae5));
-  border-color: rgba(16, 185, 129, 0.42);
+  background: rgba(16, 185, 129, 0.12);
+  color: color-mix(in srgb, #10b981 75%, var(--foreground, #d1fae5));
+  border-color: rgba(16, 185, 129, 0.3);
 }
+.gn-state-tag.is-grin::before { background: #10b981; }
 .gn-state-tag.is-wait {
-  background: rgba(245, 158, 11, 0.22);
-  color: color-mix(in srgb, #d97706 72%, var(--foreground, #fef3c7));
-  border-color: rgba(217, 119, 6, 0.5);
+  background: rgba(245, 158, 11, 0.16);
+  color: color-mix(in srgb, #f59e0b 82%, var(--foreground, #fef3c7));
+  border-color: rgba(217, 119, 6, 0.4);
 }
+.gn-state-tag.is-wait::before { background: #f59e0b; }
 .gn-card-sec {
-  margin-top: 9px;
+  margin-top: 11px;
 }
 .gn-card-sec-title {
   font-size: 11px;
-  font-weight: 700;
-  color: var(--muted-foreground, #94a3b8);
-  margin-bottom: 5px;
+  font-weight: 500;
+  color: var(--muted-foreground, #8e8e93);
+  margin-bottom: 6px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -585,50 +705,61 @@
   gap: 6px;
 }
 .gn-kv {
-  padding: 6px 8px;
+  padding: 7px 9px;
   border-radius: 8px;
-  background: color-mix(in srgb, var(--foreground, #fff) 5%, transparent);
-  border: 1px solid color-mix(in srgb, var(--border, rgba(255,255,255,0.1)) 85%, transparent);
+  background: color-mix(in srgb, var(--foreground, #fff) 3%, transparent);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
 }
 .gn-sub-breakdown {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 7px;
-  margin-top: 4px;
+  gap: 4px 8px;
+  margin-top: 5px;
   font-size: 10px;
-  color: var(--muted-foreground, #94a3b8);
+  color: var(--muted-foreground, #8e8e93);
 }
 .gn-card-actions {
   display: flex;
   gap: 6px;
-  margin-top: 10px;
+  margin-top: 12px;
   flex-wrap: wrap;
 }
 .gn-btn {
   flex: 1 1 auto;
-  padding: 6px 8px;
-  border-radius: 8px;
-  border: 1px solid color-mix(in srgb, var(--border, rgba(255,255,255,0.18)) 90%, transparent);
-  background: color-mix(in srgb, var(--foreground, #fff) 7%, transparent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  background: color-mix(in srgb, var(--foreground, #fff) 4%, transparent);
   color: inherit;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 11.5px;
+  font-weight: 500;
   cursor: pointer;
   text-align: center;
   white-space: nowrap;
-  transition: border-color 0.14s ease, background 0.14s ease;
+  transition: border-color 0.14s ease, background 0.14s ease, opacity 0.14s ease;
 }
 .gn-btn:hover {
-  border-color: #8b5cf6;
-  background: rgba(139, 92, 246, 0.16);
+  border-color: color-mix(in srgb, var(--foreground, #fff) 20%, transparent);
+  background: color-mix(in srgb, var(--foreground, #fff) 9%, transparent);
 }
 .gn-btn-primary {
-  background: linear-gradient(135deg, #7c3aed, #2563eb);
-  color: #fff;
+  background: var(--primary, var(--foreground, #ededed));
+  color: var(--primary-foreground, var(--background, #111113));
   border-color: transparent;
+  font-weight: 600;
 }
 .gn-btn-primary:hover {
-  filter: brightness(1.08);
+  background: var(--primary, var(--foreground, #ededed));
+  border-color: transparent;
+  opacity: 0.9;
+}
+.gn-btn-primary .gn-ui-ico {
+  opacity: 0.92;
 }
 .gn-gh-wrap {
   margin-top: 9px;
@@ -749,7 +880,7 @@
 }
 .gn-range {
   width: 100%;
-  accent-color: #8b5cf6;
+  accent-color: var(--foreground, #e4e4e7);
   cursor: pointer;
 }
 .gn-chip-row {
@@ -774,7 +905,7 @@
   outline: none;
 }
 .gn-text-input:focus {
-  border-color: #8b5cf6;
+  border-color: color-mix(in srgb, var(--foreground, #fff) 32%, transparent);
 }
 .gn-dialogue-list {
   margin-top: 6px;
@@ -919,8 +1050,8 @@
   position: fixed;
   inset: 0;
   z-index: 2147483100;
-  background: rgba(9, 11, 20, 0.62);
-  backdrop-filter: blur(6px);
+  background: rgba(0, 0, 0, 0.54);
+  backdrop-filter: blur(4px);
   display: none;
   align-items: center;
   justify-content: center;
@@ -947,8 +1078,8 @@
   margin-top: 7px;
 }
 .gn-daily-row.is-today {
-  border-color: rgba(139, 92, 246, 0.45);
-  background: rgba(139, 92, 246, 0.08);
+  border-color: color-mix(in srgb, var(--foreground, #fff) 22%, transparent);
+  background: color-mix(in srgb, var(--foreground, #fff) 5%, transparent);
 }
 .gn-daily-row-top {
   display: flex;
@@ -965,15 +1096,15 @@
 }
 .gn-daily-tag {
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 600;
   padding: 1px 6px;
   border-radius: 999px;
-  background: rgba(139, 92, 246, 0.16);
-  color: color-mix(in srgb, var(--foreground, #ddd6fe) 68%, #7c3aed);
+  background: color-mix(in srgb, var(--foreground, #fff) 9%, transparent);
+  color: var(--foreground, #e4e4e7);
 }
 .gn-daily-bar-wrap {
   margin-top: 6px;
-  height: 7px;
+  height: 5px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--foreground, #fff) 8%, transparent);
   overflow: hidden;
@@ -1008,41 +1139,44 @@
   vertical-align: middle;
 }
 .gn-modal-card {
-  width: min(760px, 95vw);
+  width: min(760px, 94vw);
   max-height: 86vh;
   display: flex;
   flex-direction: column;
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--card, #141722) 98%, #0f172a);
-  color: var(--foreground, #f8fafc);
-  border: 1px solid rgba(139, 92, 246, 0.35);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.52);
+  border-radius: 12px;
+  background: var(--card, var(--background, #141416));
+  color: var(--foreground, #ededed);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.56), 0 0 0 1px color-mix(in srgb, var(--foreground, #fff) 4%, transparent);
+  -webkit-font-smoothing: antialiased;
   overflow: hidden;
   pointer-events: auto;
 }
 .gn-modal-head {
   flex-shrink: 0;
-  padding: 14px 18px;
+  padding: 12px 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  border-bottom: 1px solid color-mix(in srgb, var(--border, #ffffff18) 85%, transparent);
+  border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.08));
 }
 #gn-conv-select option {
-  background: var(--card, #181a24);
-  color: var(--foreground, #f8fafc);
+  background: var(--card, #18181b);
+  color: var(--foreground, #ededed);
 }
 .gn-modal-body {
   flex: 1 1 auto;
   min-height: 0;
-  padding: 16px 18px 20px;
+  padding: 14px 16px 18px;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--foreground, #fff) 16%, transparent) transparent;
   overscroll-behavior: contain;
   display: block;
 }
 .gn-modal-body > * + * {
-  margin-top: 12px;
+  margin-top: 10px;
 }
 .gn-stat-cards {
   display: grid;
@@ -1054,17 +1188,19 @@
 }
 .gn-box {
   padding: 11px 13px;
-  border-radius: 11px;
-  background: color-mix(in srgb, var(--foreground, #fff) 4%, transparent);
-  border: 1px solid color-mix(in srgb, var(--border, #ffffff15) 90%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--foreground, #fff) 2.8%, transparent);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
 }
 .gn-box-title {
   font-size: 12px;
-  font-weight: 700;
-  margin-bottom: 8px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin-bottom: 9px;
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
 }
 .gn-row-line {
   display: flex;
@@ -2829,36 +2965,36 @@
       const html = `
         <div class="gn-card-head">
           <div class="gn-card-title">
-            <span>✦ Gemini 猫娘</span>
+            ${ICONS.sparkle}<span>Gemini 猫娘</span>
             <span class="gn-state-tag ${poseInfo.cls}">${poseInfo.txt}</span>
           </div>
-          <div style="display:flex;align-items:center;gap:6px;min-width:0;">
-            <span class="gn-mono" style="font-size:10px;opacity:.75;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc((conv && conv.modelLabel) || '待命')}</span>
-            <button type="button" class="gn-chip" data-gn-pet="close-panel" title="关闭" style="padding:1px 6px;">×</button>
+          <div style="display:flex;align-items:center;gap:4px;min-width:0;">
+            <span class="gn-mono" style="font-size:10px;color:var(--muted-foreground,#8e8e93);max-width:92px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc((conv && conv.modelLabel) || '待命')}</span>
+            <button type="button" class="gn-icon-btn" data-gn-pet="close-panel" title="关闭">${ICONS.close}</button>
           </div>
         </div>
 
         <div class="gn-card-sec">
           <div class="gn-card-sec-title">
-            <span>🧠 上下文长度</span>
-            <span class="gn-mono" style="color:${conv ? ctxCol : 'inherit'};font-weight:700;">
+            <span class="gn-ico-label">${ICONS.layers}<span>上下文长度</span></span>
+            <span class="gn-mono" style="color:${conv ? ctxCol : 'inherit'};font-weight:600;">
               ${conv ? `${fmtTok(ctxTok)} / ${ctxMax ? fmtTok(ctxMax) : '?'} (${ctxPct}%)` : '暂无活跃对话'}
             </span>
           </div>
-          <div class="gn-bar-track" style="height:7px;">
+          <div class="gn-bar-track" style="height:4px;">
             <div class="gn-bar-fill" style="width:${conv ? Math.max(2, ctxPct) : 0}%;background:${ctxCol};"></div>
           </div>
           ${conv ? `
             <div class="gn-sub-breakdown">
               ${srvGroups.slice(0, 3).map((g) => `<span>${esc(g.name.replace('System Prompt', '系统').replace('Chat Messages', '对话').replace('Tools', '工具'))}: ${fmtTok(g.numTokens)}</span>`).join('')}
-              ${conv.compactions > 0 ? `<span style="color:#f59e0b;font-weight:700;">压缩 ${conv.compactions}次</span>` : ''}
+              ${conv.compactions > 0 ? `<span style="color:#f59e0b;font-weight:600;">压缩 ${conv.compactions}次</span>` : ''}
             </div>
           ` : ''}
         </div>
 
         <div class="gn-card-sec">
           <div class="gn-card-sec-title">
-            <span>📊 本对话已使用 Token</span>
+            <span class="gn-ico-label">${ICONS.activity}<span>本对话已使用 Token</span></span>
             <span class="gn-mono">${conv ? `${conv.rounds || 0}轮 ${conv.steps || 0}步${conv.tokPerSec > 0 ? ` · ${conv.tokPerSec} tok/s` : ''}` : '新对话'}</span>
           </div>
           ${conv ? `
@@ -2869,7 +3005,7 @@
               </div>
               <div class="gn-kv">
                 <div class="gn-kv-k">缓存命中率</div>
-                <div class="gn-kv-v gn-mono" style="color:#38bdf8;">${hitStr}</div>
+                <div class="gn-kv-v gn-mono" style="color:#60a5fa;">${hitStr}</div>
               </div>
             </div>
             <div class="gn-sub-breakdown gn-mono">
@@ -2882,13 +3018,13 @@
 
         <div class="gn-card-sec">
           <div class="gn-card-sec-title">
-            <span>⚡ 模型剩余额度</span>
+            <span class="gn-ico-label">${ICONS.zap}<span>模型剩余额度</span></span>
             <span style="font-size:10px;opacity:.65;">已被戳 ${hud.prefs.patCount || 0} 次</span>
           </div>
           ${quotaHtml}
           ${otherAccounts.length > 0 ? `
             <div class="gn-other-accounts">
-              <div class="gn-other-accounts-title">👥 已记住的其他账号 (${otherAccounts.length})</div>
+              <div class="gn-other-accounts-title gn-ico-label">${ICONS.users}<span>已记住的其他账号 (${otherAccounts.length})</span></div>
               ${otherAccounts.map((acc) => {
                 const ago = fmtRelativeAgo(acc.updatedAtMs);
                 const accGroups = Array.isArray(acc.groups) ? acc.groups : [];
@@ -2929,10 +3065,10 @@
         </div>
 
         <div class="gn-card-actions">
-          <button type="button" class="gn-btn gn-btn-primary" data-gn-pet="open-observer">🔍 上下文观察窗口</button>
-          <button type="button" class="gn-btn" data-gn-pet="refresh">🔄 刷新</button>
-          <button type="button" class="gn-btn" data-gn-pet="open-settings">⚙️ 挂件设置</button>
-          <button type="button" class="gn-btn" style="flex:0 0 100%;width:100%;" data-gn-pet="open-daily-tokens">📅 每日 Token 统计</button>
+          <button type="button" class="gn-btn gn-btn-primary" data-gn-pet="open-observer">${ICONS.search}<span>上下文观察窗口</span></button>
+          <button type="button" class="gn-btn" data-gn-pet="refresh">${ICONS.refresh}<span>刷新</span></button>
+          <button type="button" class="gn-btn" data-gn-pet="open-settings">${ICONS.settings}<span>挂件设置</span></button>
+          <button type="button" class="gn-btn" style="flex:0 0 100%;width:100%;" data-gn-pet="open-daily-tokens">${ICONS.calendar}<span>每日 Token 统计</span></button>
         </div>
       `;
 
@@ -3145,13 +3281,13 @@
       panel.innerHTML = `
         <div class="gn-card-head">
           <div class="gn-card-title">
-            <span>📅 每日 Token 统计</span>
+            ${ICONS.calendar}<span>每日 Token 统计</span>
             ${hud.dailyPanelLoading ? `<span class="gn-state-tag">同步中…</span>` : ''}
           </div>
-          <div style="display:flex;align-items:center;gap:5px;">
-            <button type="button" class="gn-chip" data-gn-pet="open-daily-modal" title="打开详细每日 Token 统计窗口" style="padding:1px 6px;">📊 详情</button>
-            <button type="button" class="gn-chip" data-gn-pet="refresh-daily" title="刷新" style="padding:1px 6px;">🔄</button>
-            <button type="button" class="gn-chip" data-gn-pet="close-panel" title="关闭" style="padding:1px 6px;">×</button>
+          <div style="display:flex;align-items:center;gap:4px;">
+            <button type="button" class="gn-chip" data-gn-pet="open-daily-modal" title="打开详细每日 Token 统计窗口" style="padding:2px 7px;">详情</button>
+            <button type="button" class="gn-icon-btn" data-gn-pet="refresh-daily" title="刷新">${ICONS.refresh}</button>
+            <button type="button" class="gn-icon-btn" data-gn-pet="close-panel" title="关闭">${ICONS.close}</button>
           </div>
         </div>
 
@@ -3249,9 +3385,9 @@
         <div class="gn-card-head">
           <div style="display:flex;align-items:center;gap:6px;">
             <button type="button" class="gn-chip" data-gn-pet="back-card" title="返回信息卡片">← 返回</button>
-            <span class="gn-card-title">✦ 挂件设置</span>
+            <span class="gn-card-title">${ICONS.settings}<span>挂件设置</span></span>
           </div>
-          <button type="button" class="gn-chip" data-gn-pet="close-panel" title="关闭">×</button>
+          <button type="button" class="gn-icon-btn" data-gn-pet="close-panel" title="关闭">${ICONS.close}</button>
         </div>
         ${hud.settingsNotice ? `<div style="margin:6px 0 2px;padding:5px 8px;border-radius:6px;background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.38);color:#f59e0b;font-size:10.5px;line-height:1.35;">${esc(hud.settingsNotice)}</div>` : ''}
 
@@ -4571,10 +4707,10 @@
         <div class="gn-modal-card">
           <div class="gn-modal-head">
             <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
-              <span style="font-size:15px;font-weight:800;white-space:nowrap;">✦ 反重力上下文观察窗口</span>
-              <select id="gn-conv-select" style="max-width:300px;padding:4px 8px;border-radius:8px;border:1px solid rgba(148,163,184,.35);background:transparent;color:inherit;font-size:12px;"></select>
+              <span class="gn-ico-label" style="font-size:13.5px;font-weight:600;white-space:nowrap;">${ICONS.sparkle}<span>反重力上下文观察窗口</span></span>
+              <select id="gn-conv-select" class="gn-select"></select>
             </div>
-            <button type="button" class="gn-chip" data-gn-close-modal="1" style="font-size:14px;padding:4px 10px;">关闭 ×</button>
+            <button type="button" class="gn-icon-btn" data-gn-close-modal="1" title="关闭 (Esc)">${ICONS.close}</button>
           </div>
           <div class="gn-modal-body" id="gn-modal-body"></div>
         </div>
@@ -4735,8 +4871,8 @@
       const bodyHtml = `
         <div class="gn-box" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:8px 12px;">
           <div style="display:flex;align-items:center;gap:8px;">
-            <span style="font-size:12px;font-weight:700;">🔠 底部统计栏字体</span>
-            <span class="gn-mono" data-gn-val="statsBarFontSize" style="font-size:11px;opacity:.8;">${curStatsFs}px</span>
+            <span class="gn-ico-label" style="font-size:12px;font-weight:500;">${ICONS.type}<span>底部统计栏字体</span></span>
+            <span class="gn-mono" data-gn-val="statsBarFontSize" style="font-size:11px;color:var(--muted-foreground,#8e8e93);">${curStatsFs}px</span>
           </div>
           <div class="gn-chip-row" style="margin-top:0;">
             <button type="button" class="gn-chip" data-gn-stats-fs-step="-0.5" title="缩小底部字体">－</button>
@@ -4754,31 +4890,31 @@
         <div class="gn-stat-cards">
           <div class="gn-box">
             <div class="gn-kv-k">轮次 / 步数</div>
-            <div class="gn-kv-v gn-mono" style="font-size:15px;">${(bd && bd.rounds) ?? (modalConv && modalConv.rounds) ?? 0} 轮 ${(bd && bd.steps) ?? (modalConv && modalConv.steps) ?? 0} 步</div>
+            <div class="gn-kv-v gn-mono" style="font-size:14.5px;">${(bd && bd.rounds) ?? (modalConv && modalConv.rounds) ?? 0} 轮 ${(bd && bd.steps) ?? (modalConv && modalConv.steps) ?? 0} 步</div>
           </div>
           <div class="gn-box">
             <div class="gn-kv-k">上下文占用</div>
-            <div class="gn-kv-v gn-mono" style="font-size:15px;color:${pctColor(pct, false)};">${fmtTok(curTok)} / ${maxTok ? fmtTok(maxTok) : '?'} (${pct}%)</div>
+            <div class="gn-kv-v gn-mono" style="font-size:14.5px;color:${pctColor(pct, false)};">${fmtTok(curTok)} / ${maxTok ? fmtTok(maxTok) : '?'} (${pct}%)</div>
           </div>
           <div class="gn-box">
             <div class="gn-kv-k">精准缓存命中率</div>
-            <div class="gn-kv-v gn-mono" style="font-size:15px;color:#38bdf8;">${hitText}</div>
+            <div class="gn-kv-v gn-mono" style="font-size:14.5px;color:#60a5fa;">${hitText}</div>
           </div>
           <div class="gn-box">
             <div class="gn-kv-k">实时生成速度</div>
-            <div class="gn-kv-v gn-mono" style="font-size:15px;">${((bd && bd.tokPerSec) || (modalConv && modalConv.tokPerSec) || 0)} tok/s</div>
+            <div class="gn-kv-v gn-mono" style="font-size:14.5px;">${((bd && bd.tokPerSec) || (modalConv && modalConv.tokPerSec) || 0)} tok/s</div>
           </div>
         </div>
 
         ${srvGroups.length > 0 ? `
           <div class="gn-box">
-            <div class="gn-box-title"><span>🧠 服务端上下文精准构成 (Language Server)</span><span class="gn-mono">${fmtTok(curTok)} tok</span></div>
+            <div class="gn-box-title"><span class="gn-ico-label">${ICONS.layers}<span>服务端上下文精准构成 (Language Server)</span></span><span class="gn-mono" style="color:var(--muted-foreground,#a1a1aa);font-weight:500;">${fmtTok(curTok)} tok</span></div>
             ${srvGroups.map((g) => {
               const gp = curTok > 0 ? Math.min(100, Math.round((g.numTokens / curTok) * 1000) / 10) : 0;
               return `
                 <div class="gn-bar-row">
-                  <div class="gn-bar-meta"><span>${esc(g.name)}</span><span class="gn-mono">${fmtTok(g.numTokens)} tok (${gp}%)</span></div>
-                  <div class="gn-bar-track"><div class="gn-bar-fill" style="width:${Math.max(2, gp)}%;background:#8b5cf6;"></div></div>
+                  <div class="gn-bar-meta"><span style="color:var(--foreground,#e4e4e7);">${esc(g.name)}</span><span class="gn-mono" style="color:var(--muted-foreground,#a1a1aa);">${fmtTok(g.numTokens)} tok (${gp}%)</span></div>
+                  <div class="gn-bar-track"><div class="gn-bar-fill" style="width:${Math.max(1.5, gp)}%;background:color-mix(in srgb, var(--foreground, #e4e4e7) 68%, transparent);"></div></div>
                 </div>`;
             }).join('')}
           </div>
@@ -4786,12 +4922,12 @@
 
         ${(groups.length > 0 || getOtherRememberedAccounts().length > 0) ? `
           <div class="gn-box">
-            <div class="gn-box-title"><span>⚡ 模型额度与重置时间</span><span style="font-size:11px;opacity:.75;">${esc((modalConv && modalConv.modelLabel) || '')}</span></div>
+            <div class="gn-box-title"><span class="gn-ico-label">${ICONS.zap}<span>模型额度与重置时间</span></span><span style="font-size:11px;color:var(--muted-foreground,#8e8e93);font-weight:400;">${esc((modalConv && modalConv.modelLabel) || '')}</span></div>
             ${groups.length > 0 ? `
-              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;">
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;">
                 ${groups.map((g) => `
-                  <div style="padding:8px;border-radius:8px;background:rgba(148,163,184,.08);">
-                    <div style="font-size:11.5px;font-weight:700;margin-bottom:5px;">${esc(g.label)}</div>
+                  <div style="padding:10px 11px;border-radius:8px;background:color-mix(in srgb, var(--foreground, #fff) 3%, transparent);border:1px solid var(--border, rgba(255,255,255,0.07));">
+                    <div style="font-size:11.5px;font-weight:600;margin-bottom:7px;">${esc(g.label)}</div>
                     ${(g.buckets || []).map((b) => {
                       const rem = b.remainingPct ?? 0;
                       const col = pctColor(rem, true);
@@ -4811,7 +4947,7 @@
             ` : ''}
             ${getOtherRememberedAccounts().length > 0 ? `
               <div class="gn-other-accounts" style="margin-top:10px;padding-top:8px;">
-                <div class="gn-other-accounts-title" style="font-size:11px;margin-bottom:6px;">👥 已记住的其他账号 (${getOtherRememberedAccounts().length})</div>
+                <div class="gn-other-accounts-title gn-ico-label" style="font-size:11px;margin-bottom:6px;">${ICONS.users}<span>已记住的其他账号 (${getOtherRememberedAccounts().length})</span></div>
                 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;">
                   ${getOtherRememberedAccounts().map((acc) => {
                     const ago = fmtRelativeAgo(acc.updatedAtMs);
@@ -4854,7 +4990,7 @@
 
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;">
           <div class="gn-box">
-            <div class="gn-box-title"><span>🛠 活跃窗口工具消耗</span></div>
+            <div class="gn-box-title"><span class="gn-ico-label">${ICONS.wrench}<span>活跃窗口工具消耗</span></span></div>
             ${cats.length > 0 ? cats.map((c) => `
               <div class="gn-row-line">
                 <span>${esc(c.label)} (${c.count})</span>
@@ -4864,7 +5000,7 @@
           </div>
 
           <div class="gn-box">
-            <div class="gn-box-title"><span>📚 已加载技能与压缩状态</span><span>压缩 ${(bd && bd.compactCount) ?? (modalConv && modalConv.compactions) ?? 0} 次</span></div>
+            <div class="gn-box-title"><span class="gn-ico-label">${ICONS.book}<span>已加载技能与压缩状态</span></span><span style="color:var(--muted-foreground,#8e8e93);font-weight:400;">压缩 ${(bd && bd.compactCount) ?? (modalConv && modalConv.compactions) ?? 0} 次</span></div>
             ${skills.length > 0 ? skills.map((s) => `
               <div class="gn-row-line"><span>${esc(s.name)}</span><span class="gn-mono">~${fmtTok(s.estTokens)} tok</span></div>
             `).join('') : '<div style="font-size:11.5px;opacity:.6;">当前窗口未额外加载 SKILL.md</div>'}
@@ -4873,7 +5009,7 @@
 
         ${heavy.length > 0 ? `
           <div class="gn-box">
-            <div class="gn-box-title"><span>🏋 最重步骤 Top 5</span></div>
+            <div class="gn-box-title"><span class="gn-ico-label">${ICONS.flame}<span>最重步骤 Top 5</span></span></div>
             ${heavy.map((s, i) => `
               <div class="gn-row-line">
                 <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">#${i + 1} [${esc(s.tool)}] ${esc(s.target)}</span>
@@ -4885,7 +5021,7 @@
 
         ${topFiles.length > 0 ? `
           <div class="gn-box">
-            <div class="gn-box-title"><span>📄 高频读写文件</span></div>
+            <div class="gn-box-title"><span class="gn-ico-label">${ICONS.file}<span>高频读写文件</span></span></div>
             ${topFiles.map((f) => `
               <div class="gn-row-line">
                 <span class="gn-mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(f.label)} (读${f.readCount}/写${f.editCount})</span>
@@ -4919,16 +5055,16 @@
         <div class="gn-modal-card">
           <div class="gn-modal-head">
             <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;flex-wrap:wrap;">
-              <span style="font-size:15px;font-weight:800;white-space:nowrap;">📅 每日 Token 使用量</span>
+              <span class="gn-ico-label" style="font-size:13.5px;font-weight:600;white-space:nowrap;">${ICONS.calendar}<span>每日 Token 使用量</span></span>
               <div style="display:flex;align-items:center;gap:4px;">
                 <button type="button" class="gn-chip" data-gn-daily-days="7">近 7 天</button>
                 <button type="button" class="gn-chip" data-gn-daily-days="14">近 14 天</button>
                 <button type="button" class="gn-chip" data-gn-daily-days="30">近 30 天</button>
               </div>
             </div>
-            <div style="display:flex;align-items:center;gap:6px;">
-              <button type="button" class="gn-chip" data-gn-daily-refresh="1">🔄 刷新</button>
-              <button type="button" class="gn-chip" data-gn-close-daily="1" style="font-size:14px;padding:4px 10px;">关闭 ×</button>
+            <div style="display:flex;align-items:center;gap:4px;">
+              <button type="button" class="gn-chip" data-gn-daily-refresh="1">${ICONS.refresh}<span>刷新</span></button>
+              <button type="button" class="gn-icon-btn" data-gn-close-daily="1" title="关闭 (Esc)">${ICONS.close}</button>
             </div>
           </div>
           <div class="gn-modal-body" id="gn-daily-modal-body"></div>
@@ -5020,33 +5156,33 @@
         <div class="gn-stat-cards">
           <div class="gn-box">
             <div class="gn-kv-k">今日已用 Token</div>
-            <div class="gn-kv-v gn-mono" style="font-size:15px;color:#a78bfa;">${fmtTok(today.totalTokens)}</div>
+            <div class="gn-kv-v gn-mono" style="font-size:14.5px;color:var(--foreground,#ededed);">${fmtTok(today.totalTokens)}</div>
             <div class="gn-kv-k" style="margin-top:3px;">${today.conversations || 0} 对话 · ${today.rounds || 0} 轮</div>
           </div>
           <div class="gn-box">
             <div class="gn-kv-k">昨日使用 Token</div>
-            <div class="gn-kv-v gn-mono" style="font-size:15px;">${fmtTok(yesterday.totalTokens)}</div>
+            <div class="gn-kv-v gn-mono" style="font-size:14.5px;">${fmtTok(yesterday.totalTokens)}</div>
             <div class="gn-kv-k" style="margin-top:3px;">${yesterday.conversations || 0} 对话 · ${yesterday.rounds || 0} 轮</div>
           </div>
           <div class="gn-box">
             <div class="gn-kv-k">近 ${rs.days} 天累计</div>
-            <div class="gn-kv-v gn-mono" style="font-size:15px;color:#38bdf8;">${fmtTok(rs.totalTokens)}</div>
+            <div class="gn-kv-v gn-mono" style="font-size:14.5px;color:#60a5fa;">${fmtTok(rs.totalTokens)}</div>
             <div class="gn-kv-k" style="margin-top:3px;">活跃 ${rs.activeDays}/${rs.days} 天${rs.cacheHitPct !== null ? ` · 命中 ${rs.cacheHitPct}%` : ''}</div>
           </div>
           <div class="gn-box">
             <div class="gn-kv-k">活跃日均消耗</div>
-            <div class="gn-kv-v gn-mono" style="font-size:15px;color:#10b981;">${fmtTok(rs.avgPerActiveDay)}</div>
+            <div class="gn-kv-v gn-mono" style="font-size:14.5px;color:#34d399;">${fmtTok(rs.avgPerActiveDay)}</div>
             <div class="gn-kv-k" style="margin-top:3px;">历史总计 ${fmtTok(all.totalTokens)}</div>
           </div>
         </div>
 
         <div class="gn-box">
           <div class="gn-box-title">
-            <span>📆 最近 ${rs.days} 天每日明细${hud.dailyLoading ? ' (同步中…)' : ''}</span>
+            <span class="gn-ico-label">${ICONS.calendar}<span>最近 ${rs.days} 天每日明细${hud.dailyLoading ? ' (同步中…)' : ''}</span></span>
             <div class="gn-daily-legend">
-              <span><i class="gn-daily-dot" style="background:#38bdf8;"></i>缓存读</span>
-              <span><i class="gn-daily-dot" style="background:#8b5cf6;"></i>新输入</span>
-              <span><i class="gn-daily-dot" style="background:#10b981;"></i>输出</span>
+              <span><i class="gn-daily-dot" style="background:#60a5fa;"></i>缓存读</span>
+              <span><i class="gn-daily-dot" style="background:color-mix(in srgb, var(--foreground, #e4e4e7) 65%, transparent);"></i>新输入</span>
+              <span><i class="gn-daily-dot" style="background:#34d399;"></i>输出</span>
             </div>
           </div>
           ${days.length > 0 ? days.map((d) => {
@@ -5070,9 +5206,9 @@
                   <div class="gn-mono" style="font-weight:800;font-size:12.5px;${tot === 0 ? 'opacity:.45;' : ''}">${tot > 0 ? `${fmtTok(tot)} tok` : '0 tok'}</div>
                 </div>
                 <div class="gn-daily-bar-wrap">
-                  ${cacheW > 0 ? `<div class="gn-daily-seg" style="width:${cacheW}%;background:#38bdf8;"></div>` : ''}
-                  ${inW > 0 ? `<div class="gn-daily-seg" style="width:${inW}%;background:#8b5cf6;"></div>` : ''}
-                  ${outW > 0 ? `<div class="gn-daily-seg" style="width:${outW}%;background:#10b981;"></div>` : ''}
+                  ${cacheW > 0 ? `<div class="gn-daily-seg" style="width:${cacheW}%;background:#60a5fa;"></div>` : ''}
+                  ${inW > 0 ? `<div class="gn-daily-seg" style="width:${inW}%;background:color-mix(in srgb, var(--foreground, #e4e4e7) 65%, transparent);"></div>` : ''}
+                  ${outW > 0 ? `<div class="gn-daily-seg" style="width:${outW}%;background:#34d399;"></div>` : ''}
                 </div>
                 ${tot > 0 ? `
                   <div class="gn-daily-sub gn-mono">
