@@ -58,7 +58,7 @@
       bubbleScale: 1,
       bubbleFontScale: 1,
       bubbleAutoHideSec: 8,
-      bubbleStyle: 'bars',
+      bubbleStyle: 'text',
       openSidecarShortcut: 'off',
       pinObserverToolbar: false,
       opacity: 1,
@@ -221,7 +221,7 @@
       merged.bubbleAutoHideSec = Number.isFinite(bAuto)
         ? (bAuto <= 0 ? 0 : Math.max(3, Math.min(60, Math.round(bAuto))))
         : DEFAULT_PREFS.bubbleAutoHideSec;
-      merged.bubbleStyle = merged.bubbleStyle === 'text' ? 'text' : 'bars';
+      merged.bubbleStyle = merged.bubbleStyle === 'bars' ? 'bars' : 'text';
       merged.openSidecarShortcut = ['middle-click', 'both'].includes(merged.openSidecarShortcut)
         ? 'middle-click'
         : 'off';

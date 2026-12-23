@@ -446,7 +446,7 @@
   font-weight: 600;
 }
 .gn-th-bars {
-  width: 90%;
+  width: 84%;
   display: flex;
   flex-direction: column;
   gap: calc(3.5px * var(--gn-bubble-scale, 1));
@@ -1291,7 +1291,7 @@
         bubbleFontScale: 1,
         bubbleAutoHideSec: 8,
         turnCostAutoHideSec: 10,
-        bubbleStyle: 'bars',
+        bubbleStyle: 'text',
         openSidecarShortcut: 'off',
         pinObserverToolbar: false,
         opacity: 1,
@@ -2492,7 +2492,7 @@
         const { conv, activeGrp, fiveH, weekly } = getQuotaMetrics();
         if (hud.bubbleStage === 1) {
           const grpShort = activeGrp ? String(activeGrp.label || 'Gemini').replace(/\s*models?\s*/gi, '').trim() : 'Gemini';
-          if (hud.prefs.bubbleStyle === 'text') {
+          if (hud.prefs.bubbleStyle !== 'bars') {
             const rem5 = fiveH && typeof fiveH.remainingPct === 'number' ? fiveH.remainingPct : null;
             const remCol = rem5 !== null ? pctColor(rem5, true) : '#3b4b8c';
             const heroStr = rem5 !== null ? `剩 ${rem5}%` : (conv && conv.contextPct !== null ? `${conv.contextPct}%` : '同步中…');
@@ -3308,12 +3308,12 @@
         </div>
 
         <div class="gn-set-row">
-          <div class="gn-set-label"><span>📊 气泡显示样式</span><span style="font-size:10px;opacity:.65;">${hud.prefs.bubbleStyle === 'text' ? '文字描述' : '进度条'}</span></div>
+          <div class="gn-set-label"><span>📊 气泡显示样式</span><span style="font-size:10px;opacity:.65;">${hud.prefs.bubbleStyle === 'bars' ? '进度条' : '文字描述'}</span></div>
           <div class="gn-chip-row">
             ${[
-              ['bars', '进度条'],
-              ['text', '文字描述']
-            ].map(([st, lbl]) => `<button type="button" class="gn-chip ${(hud.prefs.bubbleStyle || 'bars') === st ? 'is-active' : ''}" data-gn-bubble-style="${st}">${lbl}</button>`).join('')}
+              ['text', '文字描述'],
+              ['bars', '进度条']
+            ].map(([st, lbl]) => `<button type="button" class="gn-chip ${(hud.prefs.bubbleStyle || 'text') === st ? 'is-active' : ''}" data-gn-bubble-style="${st}">${lbl}</button>`).join('')}
           </div>
         </div>
 
@@ -3555,9 +3555,9 @@
         <div class="gn-stage">
           <div class="gn-thought-wrap">
             <svg class="gn-thought-svg" viewBox="0 0 222 152" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-              <ellipse cx="111" cy="57" rx="102" ry="50" fill="#ffffff" fill-opacity="0.96" stroke="#293978" stroke-width="2" />
-              <ellipse cx="150" cy="116" rx="11" ry="7.5" fill="#ffffff" fill-opacity="0.96" stroke="#293978" stroke-width="1.6" />
-              <ellipse cx="168" cy="134" rx="7" ry="5" fill="#ffffff" fill-opacity="0.96" stroke="#293978" stroke-width="1.5" />
+              <ellipse cx="111" cy="57" rx="102" ry="50" fill="#ffffff" fill-opacity="1" stroke="#293978" stroke-width="2" />
+              <ellipse cx="150" cy="116" rx="11" ry="7.5" fill="#ffffff" fill-opacity="1" stroke="#293978" stroke-width="1.6" />
+              <ellipse cx="168" cy="134" rx="7" ry="5" fill="#ffffff" fill-opacity="1" stroke="#293978" stroke-width="1.5" />
             </svg>
             <div class="gn-thought-hit"></div>
           </div>
@@ -4318,7 +4318,7 @@
         const bubbleStyleEl = e.target && e.target.closest ? e.target.closest('[data-gn-bubble-style]') : null;
         if (bubbleStyleEl) {
           e.stopPropagation();
-          const st = bubbleStyleEl.getAttribute('data-gn-bubble-style') === 'text' ? 'text' : 'bars';
+          const st = bubbleStyleEl.getAttribute('data-gn-bubble-style') === 'bars' ? 'bars' : 'text';
           savePrefsPatch({ bubbleStyle: st });
           if (hud.bubbleStage === 1) renderThoughtBubbleContent(false);
           renderSettingsPanel();
