@@ -804,6 +804,25 @@ function scaleTokenBreakdown(rawBreakdown, realInputTokens, realTotalTokens) {
   };
 }
 
+function pickAuthoritativeContext(transcriptCtx, transcriptInput, afterCheckpointHasPlanner, hasCheckpoints, gm) {
+  const tCtx = Number(transcriptCtx) || 0;
+  const tIn = Number(transcriptInput) || 0;
+  if (hasCheckpoints && !afterCheckpointHasPlanner) {
+    return { contextTokens: tCtx, inputTokens: tIn };
+  }
+  if (gm && gm.latestUsageContextTokens > 0 && (tCtx === 0 || gm.latestUsageContextTokens > tCtx)) {
+    return {
+      contextTokens: gm.latestUsageContextTokens,
+      inputTokens: gm.latestUsageInputTokens > 0 ? gm.latestUsageInputTokens : tIn
+    };
+  }
+  if (tCtx > 0) {
+    return { contextTokens: tCtx, inputTokens: tIn };
+  }
+  const est = (gm && gm.estimatedTokensUsed > 0) ? gm.estimatedTokensUsed : 0;
+  return { contextTokens: est, inputTokens: tIn || est };
+}
+
 function buildContextBreakdownForTranscript(convId, transcriptPath, entry, observedCeiling) {
   const categoriesMap = {
     file_reads_search: { id: 'file_reads_search', label: 'File Reads & Search', count: 0, bytes: 0, estTokens: 0 },
@@ -880,6 +899,15 @@ function buildContextBreakdownForTranscript(convId, transcriptPath, entry, obser
   let firstPlannerCacheRead = 0;
   let lastPlannerTotal = 0;
   let lastPlannerInput = 0;
+  let lastStepInputTokens = 0;
+  let lastStepCacheReadTokens = 0;
+  let activeInputTokens = 0;
+  let activeCacheReadTokens = 0;
+  let activeOutputTokens = 0;
+  let cumInputTokens = 0;
+  let cumCacheReadTokens = 0;
+  let cumOutputTokens = 0;
+  let afterCheckpointHasPlanner = false;
   let activePromptsCount = 0;
   let activePlannerStepsCount = 0;
   let activeToolCallsCount = 0;
@@ -919,17 +947,23 @@ function buildContextBreakdownForTranscript(convId, transcriptPath, entry, obser
 
     if (type === 'PLANNER_RESPONSE') {
       const toolCalls = Array.isArray(step.tool_calls) ? step.tool_calls : [];
+      const inTok = typeof step.input_tokens === 'number' && step.input_tokens > 0 ? step.input_tokens : 0;
+      const cacheTok = typeof step.cache_read_tokens === 'number' && step.cache_read_tokens > 0 ? step.cache_read_tokens : 0;
+      const outTok = typeof step.output_tokens === 'number' && step.output_tokens > 0 ? step.output_tokens : 0;
+      cumInputTokens += inTok;
+      cumCacheReadTokens += cacheTok;
+      cumOutputTokens += outTok;
 
       if (isActive) {
         activePlannerStepsCount += 1;
         if (content) {
           assistantTextBytes += estimateRawUtf8Bytes(content);
         }
-        const inTok = typeof step.input_tokens === 'number' && step.input_tokens > 0 ? step.input_tokens : 0;
-        const cacheTok = typeof step.cache_read_tokens === 'number' && step.cache_read_tokens > 0 ? step.cache_read_tokens : 0;
-        const outTok = typeof step.output_tokens === 'number' && step.output_tokens > 0 ? step.output_tokens : 0;
         const stepInputTok = inTok + cacheTok;
         const stepTotalTok = stepInputTok + outTok;
+        activeInputTokens += inTok;
+        activeCacheReadTokens += cacheTok;
+        activeOutputTokens += outTok;
         if (stepTotalTok > 0) {
           if (firstPlannerTotal === 0) {
             firstPlannerTotal = stepTotalTok;
@@ -937,6 +971,9 @@ function buildContextBreakdownForTranscript(convId, transcriptPath, entry, obser
           }
           lastPlannerTotal = stepTotalTok;
           lastPlannerInput = stepInputTok;
+          lastStepInputTokens = inTok;
+          lastStepCacheReadTokens = cacheTok;
+          if (stepInputTok > 0) afterCheckpointHasPlanner = true;
         }
       }
 
@@ -1071,6 +1108,9 @@ function buildContextBreakdownForTranscript(convId, transcriptPath, entry, obser
   const currentInputTokens = lastPlannerInput > 0
     ? lastPlannerInput
     : ((entry && (entry.currentInputTokens || entry.lastPlannerInputTokens)) || 0);
+  const activeCacheHitPct = calcExactCacheHitPct(activeInputTokens, activeCacheReadTokens);
+  const latestCacheHitPct = calcExactCacheHitPct(lastStepInputTokens, lastStepCacheReadTokens);
+  const cumulativeCacheHitPct = calcExactCacheHitPct(cumInputTokens, cumCacheReadTokens);
   let baseTokens = firstPlannerTotal > 0
     ? firstPlannerTotal
     : (currentTokens > 0 ? currentTokens : ((entry && entry.baseContextTokens) || 0));
@@ -1110,6 +1150,18 @@ function buildContextBreakdownForTranscript(convId, transcriptPath, entry, obser
     lastCompactMs: (entry && entry.lastCompactMs) || 0,
     currentTokens,
     currentInputTokens,
+    activeInputTokens,
+    activeCacheReadTokens,
+    activeOutputTokens,
+    lastStepInputTokens,
+    lastStepCacheReadTokens,
+    afterCheckpointHasPlanner,
+    cumInputTokens,
+    cumCacheReadTokens,
+    cumOutputTokens,
+    activeCacheHitPct,
+    latestCacheHitPct,
+    cumulativeCacheHitPct,
     observedCeiling: ceiling,
     ceilingExceeded,
     contextRatio,
@@ -1193,6 +1245,12 @@ function createEmptyEntry(convId) {
     currentInputTokens: 0,
     lastPlannerTokens: 0,
     lastPlannerInputTokens: 0,
+    activeInputTokens: 0,
+    activeCacheReadTokens: 0,
+    activeOutputTokens: 0,
+    lastStepInputTokens: 0,
+    lastStepCacheReadTokens: 0,
+    afterCheckpointHasPlanner: false,
     baseContextTokens: 0,
     totalInputTokens: 0,
     totalCacheReadTokens: 0,
@@ -1361,7 +1419,7 @@ function extractMentionedCommits(entry, text) {
   }
 }
 
-function processTranscriptLine(entry, line, isFirstLine, fallbackMtimeMs = 0) {
+function processTranscriptLine(entry, line, isFirstLine, fallbackMtimeMs = 0, stepTokMap = null) {
   if (!line || line.length < 2) return false;
 
   const hasUser = line.includes('"type":"USER_INPUT"');
@@ -1572,9 +1630,12 @@ function processTranscriptLine(entry, line, isFirstLine, fallbackMtimeMs = 0) {
     const inTok = typeof obj.input_tokens === 'number' && obj.input_tokens > 0 ? obj.input_tokens : 0;
     const cacheTok = typeof obj.cache_read_tokens === 'number' && obj.cache_read_tokens > 0 ? obj.cache_read_tokens : 0;
     const outTok = typeof obj.output_tokens === 'number' && obj.output_tokens > 0 ? obj.output_tokens : 0;
-    const prevTok = (isRepeatStep && entry.lastPlannerStepTok)
-      ? entry.lastPlannerStepTok
-      : { inTok: 0, cacheTok: 0, outTok: 0 };
+    const hasMappedPrev = Boolean(stepIdx >= 0 && stepTokMap && stepTokMap.has(stepIdx));
+    const prevTok = hasMappedPrev
+      ? stepTokMap.get(stepIdx)
+      : ((isRepeatStep && entry.lastPlannerStepTok)
+          ? entry.lastPlannerStepTok
+          : { inTok: 0, cacheTok: 0, outTok: 0 });
     const effInTok = inTok > 0 ? inTok : prevTok.inTok;
     const effCacheTok = cacheTok > 0 ? cacheTok : prevTok.cacheTok;
     const effOutTok = outTok > 0 ? outTok : prevTok.outTok;
@@ -1589,19 +1650,21 @@ function processTranscriptLine(entry, line, isFirstLine, fallbackMtimeMs = 0) {
       entry.lastPlannerTokens = effContextTotal;
       entry.currentInputTokens = effInputTotal;
       entry.currentTokens = effContextTotal;
+      entry.lastStepInputTokens = effInTok;
+      entry.lastStepCacheReadTokens = effCacheTok;
+      if (effInputTotal > 0) entry.afterCheckpointHasPlanner = true;
     }
     const deltaIn = effInTok - prevTok.inTok;
     const deltaCache = effCacheTok - prevTok.cacheTok;
     const deltaOut = effOutTok - prevTok.outTok;
     const rawDateKey = formatLocalDateKey(createdMs || entry.lastActiveMs || entry.mtimeMs || fallbackMtimeMs);
     const hasPrevStepTok = Boolean(
-      isRepeatStep &&
-      entry.lastPlannerStepTok &&
-      (entry.lastPlannerStepTok.inTok > 0 || entry.lastPlannerStepTok.cacheTok > 0 || entry.lastPlannerStepTok.outTok > 0)
+      (hasMappedPrev || isRepeatStep) &&
+      (prevTok.inTok > 0 || prevTok.cacheTok > 0 || prevTok.outTok > 0)
     );
     const stepDateKey = (hasPrevStepTok && entry.lastPlannerStepDateKey) ? entry.lastPlannerStepDateKey : rawDateKey;
     const dBucket = ensureDailyBucket(entry, stepDateKey);
-    if (dBucket && !isRepeatStep) {
+    if (dBucket && !isRepeatStep && !hasMappedPrev) {
       dBucket.steps = (dBucket.steps || 0) + 1;
     }
     if (deltaIn !== 0 || deltaCache !== 0 || deltaOut !== 0) {
@@ -1609,6 +1672,9 @@ function processTranscriptLine(entry, line, isFirstLine, fallbackMtimeMs = 0) {
       entry.totalCacheReadTokens = Math.max(0, (entry.totalCacheReadTokens || 0) + deltaCache);
       entry.totalOutputTokens = Math.max(0, (entry.totalOutputTokens || 0) + deltaOut);
       entry.totalTokens = entry.totalInputTokens + entry.totalCacheReadTokens + entry.totalOutputTokens;
+      entry.activeInputTokens = Math.max(0, (entry.activeInputTokens || 0) + deltaIn);
+      entry.activeCacheReadTokens = Math.max(0, (entry.activeCacheReadTokens || 0) + deltaCache);
+      entry.activeOutputTokens = Math.max(0, (entry.activeOutputTokens || 0) + deltaOut);
       if (dBucket) {
         dBucket.inTok = Math.max(0, (dBucket.inTok || 0) + deltaIn);
         dBucket.cacheTok = Math.max(0, (dBucket.cacheTok || 0) + deltaCache);
@@ -1619,6 +1685,9 @@ function processTranscriptLine(entry, line, isFirstLine, fallbackMtimeMs = 0) {
           dBucket.models[rawModel] = Math.max(0, (dBucket.models[rawModel] || 0) + deltaTot);
         }
       }
+    }
+    if (stepIdx >= 0 && stepTokMap) {
+      stepTokMap.set(stepIdx, { inTok: effInTok, cacheTok: effCacheTok, outTok: effOutTok });
     }
     entry.lastPlannerStepTok = { inTok: effInTok, cacheTok: effCacheTok, outTok: effOutTok };
     entry.lastPlannerStepDateKey = stepDateKey;
@@ -1757,6 +1826,10 @@ function processTranscriptLine(entry, line, isFirstLine, fallbackMtimeMs = 0) {
       ? Math.min(entry.lastPlannerTokens, estimatedPostCompact)
       : estimatedPostCompact;
     entry.currentInputTokens = entry.currentTokens;
+    entry.activeInputTokens = 0;
+    entry.activeCacheReadTokens = 0;
+    entry.activeOutputTokens = 0;
+    entry.afterCheckpointHasPlanner = false;
     const isTruncatedContent =
       (Array.isArray(obj.truncated_fields) && obj.truncated_fields.includes('content')) ||
       content.includes('\n<truncated ');
@@ -2180,16 +2253,46 @@ function updateTranscriptEntry(convId, transcriptPath, existingEntry, preStat) {
   }
 
   const completeBuf = lastNewlineIdx >= 0 ? buf.subarray(0, lastNewlineIdx + 1) : buf;
-  const text = completeBuf.toString('utf-8');
-  const lines = text.split('\n');
+  let text = completeBuf.toString('utf-8');
+  let lines = text.split('\n');
+
+  // If incremental tail contains a non-monotonic step_index (retry/rewind replay), re-parse from 0 with dedup map
+  if (canIncremental && typeof entry.lastParsedStepIndex === 'number' && entry.lastParsedStepIndex >= 0) {
+    let sawRewind = false;
+    for (let i = 0; i < lines.length; i++) {
+      const m = /"step_index"\s*:\s*(\d+)/.exec(lines[i]);
+      if (m) {
+        const sIdx = parseInt(m[1], 10);
+        if (Number.isFinite(sIdx) && sIdx < entry.lastParsedStepIndex) {
+          sawRewind = true;
+          break;
+        }
+      }
+    }
+    if (sawRewind) {
+      try {
+        const fullBuf = fs.readFileSync(transcriptPath);
+        const fullLastNl = fullBuf.lastIndexOf(0x0a);
+        const fullComplete = fullLastNl >= 0 ? fullBuf.subarray(0, fullLastNl + 1) : fullBuf;
+        const freshEntry = createEmptyEntry(convId);
+        copyPreservedEntryMeta(freshEntry, entry);
+        entry = freshEntry;
+        startOffset = 0;
+        canIncremental = false;
+        text = fullComplete.toString('utf-8');
+        lines = text.split('\n');
+      } catch {}
+    }
+  }
 
   const prevHandoffMs = entry.latestHandoffMs || 0;
   let isFirstLine = startOffset === 0;
   let corpusDirty = !canIncremental;
+  const stepTokMap = startOffset === 0 ? new Map() : null;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
     if (!line) continue;
-    if (processTranscriptLine(entry, line, isFirstLine, stat.mtimeMs)) {
+    if (processTranscriptLine(entry, line, isFirstLine, stat.mtimeMs, stepTokMap)) {
       corpusDirty = true;
     }
     isFirstLine = false;
@@ -3458,14 +3561,14 @@ class AgyCockpitServer {
     if (isFile(this.indexCachePath)) {
       try {
         const raw = JSON.parse(fs.readFileSync(this.indexCachePath, 'utf-8'));
-        if (raw && raw.version >= 17 && raw.version <= 20 && Array.isArray(raw.entries)) {
+        if (raw && raw.version >= 17 && raw.version <= 21 && Array.isArray(raw.entries)) {
           this.migratedUnreadFlags = new Set();
           for (const item of raw.entries) {
             if (item && typeof item.id === 'string' && item.markedAsUnread) {
               this.migratedUnreadFlags.add(item.id);
             }
           }
-        } else if (raw && raw.version === 21 && Array.isArray(raw.entries)) {
+        } else if (raw && raw.version === 22 && Array.isArray(raw.entries)) {
           const isV19Plus = raw.version >= 19;
           const curTzOffset = new Date().getTimezoneOffset();
           const hasMatchingTz = raw.tzOffsetMin === curTzOffset;
@@ -3477,6 +3580,12 @@ class AgyCockpitServer {
               item.lastPlannerStepTok = item.lastPlannerStepTok && typeof item.lastPlannerStepTok === 'object' ? item.lastPlannerStepTok : null;
               item.currentInputTokens = typeof item.currentInputTokens === 'number' ? item.currentInputTokens : 0;
               item.lastPlannerInputTokens = typeof item.lastPlannerInputTokens === 'number' ? item.lastPlannerInputTokens : 0;
+              item.activeInputTokens = typeof item.activeInputTokens === 'number' ? item.activeInputTokens : 0;
+              item.activeCacheReadTokens = typeof item.activeCacheReadTokens === 'number' ? item.activeCacheReadTokens : 0;
+              item.activeOutputTokens = typeof item.activeOutputTokens === 'number' ? item.activeOutputTokens : 0;
+              item.lastStepInputTokens = typeof item.lastStepInputTokens === 'number' ? item.lastStepInputTokens : 0;
+              item.lastStepCacheReadTokens = typeof item.lastStepCacheReadTokens === 'number' ? item.lastStepCacheReadTokens : 0;
+              item.afterCheckpointHasPlanner = Boolean(item.afterCheckpointHasPlanner);
               item.lastHandoffRequestStepIndex = typeof item.lastHandoffRequestStepIndex === 'number' ? item.lastHandoffRequestStepIndex : -1;
               item.lastHandoffStepIndex = typeof item.lastHandoffStepIndex === 'number' ? item.lastHandoffStepIndex : -1;
               item.lastHandoffCompletedStepIndex = typeof item.lastHandoffCompletedStepIndex === 'number' ? item.lastHandoffCompletedStepIndex : -1;
@@ -3542,7 +3651,7 @@ class AgyCockpitServer {
     try {
       const entries = [...this.convCache.values()];
       writeJsonAtomic(this.indexCachePath, {
-        version: 21,
+        version: 22,
         tzOffsetMin: new Date().getTimezoneOffset(),
         savedAt: Date.now(),
         entries
@@ -5413,7 +5522,23 @@ class AgyCockpitServer {
       let latestEstimatedTokens = 0;
       let latestTokenBreakdown = null;
       let latestTtftMs = 0;
-      const speedSamples = [];
+      let latestUsageInputTokens = 0;
+      let latestUsageContextTokens = 0;
+      let latestUsageCacheRead = 0;
+      let latestUsageCacheDenom = 0;
+      let recentCacheReadSum = 0;
+      let recentCacheDenomSum = 0;
+      let recentUsageCount = 0;
+      let latestModelKey = '';
+      let lastStepTokPerSec = 0;
+      let lastStepStreamMs = 0;
+      let lastStepOutTok = 0;
+      let lastStepTtftMs = 0;
+      let lastStepEffectiveTokPerSec = 0;
+      let sameModelOutSum = 0;
+      let sameModelStreamMsSum = 0;
+      let chatModelsSeen = 0;
+      const sameModelSamples = [];
       const fallbackSamples = [];
       for (let i = list.length - 1; i >= 0; i--) {
         const item = list[i];
@@ -5431,6 +5556,7 @@ class AgyCockpitServer {
           '';
         const cm = item.chatModel;
         if (cm) {
+          chatModelsSeen++;
           const cwm = cm.chatStartMetadata && cm.chatStartMetadata.contextWindowMetadata;
           if (cwm) {
             if (!latestMaxContextTokens && Number(cwm.maxContextTokens) > 0) {
@@ -5457,16 +5583,55 @@ class AgyCockpitServer {
           const ttft = parseDurationMs(cm.timeToFirstToken);
           if (!latestTtftMs && ttft > 0) latestTtftMs = ttft;
           const usage = cm.usage || {};
+          const uIn = Number(usage.inputTokens) || 0;
+          const uCacheRead = Number(usage.cacheReadTokens) || 0;
+          const uCacheWrite = Number(usage.cacheWriteTokens) || 0;
           const respOut = Number(usage.responseOutputTokens) || 0;
           const thinkOut = Number(usage.thinkingOutputTokens) || 0;
-          const outTok = respOut > 0 ? respOut : (thinkOut === 0 ? (Number(usage.outputTokens) || 0) : 0);
-          if (streamMs > 0 && outTok > 0) {
-            const instSpd = Math.round((outTok / (streamMs / 1000)) * 10) / 10;
-            if (instSpd > 0 && instSpd <= 600) {
-              if (streamMs >= 800 && speedSamples.length < 5) {
-                speedSamples.push(instSpd);
-              } else if (streamMs >= 450 && fallbackSamples.length < 3) {
-                fallbackSamples.push(instSpd);
+          const rawOut = Number(usage.outputTokens) || 0;
+          const totalOut = Math.max(rawOut, respOut + thinkOut);
+          const uPromptIn = uIn + uCacheRead + uCacheWrite;
+          const uCtxTot = uPromptIn + totalOut;
+          const itemModelKey = String(cm.model || mEnum || mLabel || '');
+
+          if (uPromptIn > 0 && (cwm || uPromptIn >= 1000)) {
+            if (!latestUsageContextTokens) {
+              latestUsageInputTokens = uPromptIn;
+              latestUsageContextTokens = uCtxTot;
+              latestUsageCacheRead = uCacheRead;
+              latestUsageCacheDenom = uPromptIn;
+            }
+            if (recentUsageCount < 10) {
+              recentCacheReadSum += uCacheRead;
+              recentCacheDenomSum += uPromptIn;
+              recentUsageCount++;
+            }
+          }
+          if (!latestModelKey && itemModelKey && (uPromptIn > 0 || totalOut > 0)) {
+            latestModelKey = itemModelKey;
+          }
+          if (streamMs >= 250 && totalOut >= 15) {
+            const instSpd = Math.round((totalOut / (streamMs / 1000)) * 10) / 10;
+            if (instSpd > 0 && instSpd <= 1500) {
+              if (!lastStepTokPerSec) {
+                lastStepTokPerSec = instSpd;
+                lastStepStreamMs = streamMs;
+                lastStepOutTok = totalOut;
+                lastStepTtftMs = ttft;
+                lastStepEffectiveTokPerSec = (ttft + streamMs) > 0
+                  ? Math.round((totalOut / ((ttft + streamMs) / 1000)) * 10) / 10
+                  : instSpd;
+              }
+              if (streamMs >= 300 && totalOut >= 20) {
+                if (!latestModelKey || !itemModelKey || itemModelKey === latestModelKey) {
+                  if (sameModelSamples.length < 3) {
+                    sameModelSamples.push(instSpd);
+                    sameModelOutSum += totalOut;
+                    sameModelStreamMsSum += streamMs;
+                  }
+                } else if (fallbackSamples.length < 3) {
+                  fallbackSamples.push(instSpd);
+                }
               }
             }
           }
@@ -5475,7 +5640,7 @@ class AgyCockpitServer {
           foundEnum = mEnum && mEnum !== 'MODEL_UNSPECIFIED' ? mEnum : '';
           foundLabel = mLabel;
         }
-        if (foundEnum && latestMaxContextTokens > 0 && speedSamples.length >= 5) {
+        if (chatModelsSeen >= 12 && foundEnum && latestMaxContextTokens > 0 && latestUsageContextTokens > 0 && sameModelSamples.length >= 3) {
           break;
         }
       }
@@ -5496,16 +5661,32 @@ class AgyCockpitServer {
         const raw = sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
         return Math.round(raw * 10) / 10;
       };
-      const avgTokPerSec = speedSamples.length > 0
-        ? calcSpeedMedian(speedSamples)
-        : calcSpeedMedian(fallbackSamples);
+      const weightedSameModel = sameModelStreamMsSum > 0
+        ? Math.round((sameModelOutSum / (sameModelStreamMsSum / 1000)) * 10) / 10
+        : 0;
+      const medianFallback = calcSpeedMedian(sameModelSamples.length > 0 ? sameModelSamples : fallbackSamples);
+      const avgTokPerSec = (lastStepStreamMs >= 1000 && lastStepOutTok >= 80 && lastStepTokPerSec > 0)
+        ? lastStepTokPerSec
+        : (weightedSameModel || lastStepTokPerSec || medianFallback || 0);
+      const latestCacheHitPct = latestUsageCacheDenom > 0
+        ? calcExactCacheHitPct(latestUsageCacheDenom - latestUsageCacheRead, latestUsageCacheRead)
+        : null;
+      const recentCacheHitPct = recentCacheDenomSum > 0
+        ? calcExactCacheHitPct(recentCacheDenomSum - recentCacheReadSum, recentCacheReadSum)
+        : null;
       const prevGm = this.genMetaCache.get(cleanId);
       const gmRecord = {
         maxContextTokens: latestMaxContextTokens || (prevGm ? prevGm.maxContextTokens : 0),
         estimatedTokensUsed: latestEstimatedTokens || (prevGm ? prevGm.estimatedTokensUsed : 0),
         tokenBreakdown: latestTokenBreakdown || (prevGm ? prevGm.tokenBreakdown : null),
+        latestUsageContextTokens: latestUsageContextTokens || (prevGm ? prevGm.latestUsageContextTokens : 0),
+        latestUsageInputTokens: latestUsageInputTokens || (prevGm ? prevGm.latestUsageInputTokens : 0),
+        latestCacheHitPct: latestCacheHitPct !== null ? latestCacheHitPct : (prevGm ? prevGm.latestCacheHitPct : null),
+        recentCacheHitPct: recentCacheHitPct !== null ? recentCacheHitPct : (prevGm ? prevGm.recentCacheHitPct : null),
         tokPerSec: avgTokPerSec || (prevGm ? prevGm.tokPerSec : 0),
-        ttftMs: latestTtftMs || (prevGm ? prevGm.ttftMs : 0),
+        lastStepTokPerSec: lastStepTokPerSec || (prevGm ? prevGm.lastStepTokPerSec : 0),
+        effectiveTokPerSec: lastStepEffectiveTokPerSec || (prevGm ? prevGm.effectiveTokPerSec : 0),
+        ttftMs: lastStepTtftMs || latestTtftMs || (prevGm ? prevGm.ttftMs : 0),
         fetchedAtMs: Date.now()
       };
       this.genMetaCache.set(cleanId, gmRecord);
@@ -6594,7 +6775,15 @@ class AgyCockpitServer {
     const gm = this.genMetaCache.get(entry.id) || null;
     const lsMeta = this.lsTrajectoryMeta.get(entry.id) || null;
     const serverMaxTokens = (gm && gm.maxContextTokens > 0) ? gm.maxContextTokens : 0;
-    const effectiveCurrentTokens = currentTokens > 0 ? currentTokens : ((gm && gm.estimatedTokensUsed) || 0);
+    const authCtx = pickAuthoritativeContext(
+      currentTokens,
+      currentInputTokens,
+      Boolean(entry.afterCheckpointHasPlanner),
+      (entry.compactCount || 0) > 0,
+      gm
+    );
+    const effectiveCurrentTokens = authCtx.contextTokens;
+    const effectiveInputTokens = authCtx.inputTokens;
     const effectiveCeiling = serverMaxTokens || observedCeiling;
     const effectiveExceeded = !serverMaxTokens && observedCeiling > 0 && effectiveCurrentTokens > observedCeiling;
     const contextRatio = effectiveCeiling > 0 && !effectiveExceeded
@@ -6602,8 +6791,16 @@ class AgyCockpitServer {
       : null;
     const roundsCount = Math.max(entry.promptCount || 0, (entry.stepCount > 0 || (lsMeta && lsMeta.stepCount > 0)) ? 1 : 0);
     const stepsCount = Math.max(entry.stepCount || 0, (lsMeta && lsMeta.stepCount) || 0, (entry.lastParsedStepIndex >= 0 ? entry.lastParsedStepIndex + 1 : 0));
-    const cacheHitPct = calcExactCacheHitPct(entry.totalInputTokens, entry.totalCacheReadTokens);
+    const activeCacheHitPct = calcExactCacheHitPct(entry.activeInputTokens, entry.activeCacheReadTokens) ?? (gm ? gm.recentCacheHitPct : null);
+    const latestCacheHitPct = (gm && gm.latestCacheHitPct !== null && gm.latestCacheHitPct !== undefined)
+      ? gm.latestCacheHitPct
+      : calcExactCacheHitPct(entry.lastStepInputTokens, entry.lastStepCacheReadTokens);
+    const cumulativeCacheHitPct = calcExactCacheHitPct(entry.totalInputTokens, entry.totalCacheReadTokens);
+    const cacheHitPct = activeCacheHitPct !== null
+      ? activeCacheHitPct
+      : (latestCacheHitPct !== null ? latestCacheHitPct : cumulativeCacheHitPct);
     const tokPerSec = (gm && gm.tokPerSec > 0) ? gm.tokPerSec : 0;
+    const effectiveTokPerSec = (gm && gm.effectiveTokPerSec > 0) ? gm.effectiveTokPerSec : 0;
     const ttftMs = (gm && gm.ttftMs) || 0;
 
     const drift = this.gitCache.computeDriftForConversation(entry);
@@ -6663,7 +6860,7 @@ class AgyCockpitServer {
       verbatimPrompts,
       compactedPrompts,
       currentTokens: effectiveCurrentTokens,
-      currentInputTokens,
+      currentInputTokens: effectiveInputTokens,
       rawTranscriptTokens: currentTokens,
       totalInputTokens: entry.totalInputTokens || 0,
       totalCacheReadTokens: entry.totalCacheReadTokens || 0,
@@ -6672,8 +6869,12 @@ class AgyCockpitServer {
       rounds: roundsCount,
       steps: stepsCount,
       tokPerSec,
+      effectiveTokPerSec,
       ttftMs,
       cacheHitPct,
+      activeCacheHitPct,
+      latestCacheHitPct,
+      cumulativeCacheHitPct,
       observedCeiling: effectiveCeiling,
       serverMaxContextTokens: serverMaxTokens,
       contextSource: serverMaxTokens > 0 ? 'server' : 'observed',
@@ -7323,7 +7524,7 @@ class AgyCockpitServer {
     return computeMedian(allRecentCompactTokens);
   }
 
-  handleContextBreakdown(query) {
+  async handleContextBreakdown(query) {
     const convId = (query.id || '').trim().toLowerCase();
     if (!UUID_RE.test(convId)) {
       return { status: 400, body: { error: 'Invalid conversation id' } };
@@ -7333,9 +7534,16 @@ class AgyCockpitServer {
     if (!entry && !isFile(transcriptPath)) {
       return { status: 404, body: { error: 'Conversation not found' } };
     }
+    let gm = this.genMetaCache.get(convId) || null;
+    if (!gm || (entry && (entry.mtimeMs || 0) > (gm.fetchedAtMs || 0) + 1000)) {
+      await Promise.race([
+        this.resolveConversationModelAsync(convId, false),
+        new Promise((r) => setTimeout(r, 1200))
+      ]);
+      gm = this.genMetaCache.get(convId) || null;
+    }
     const localCeiling = entry ? computeMedian((entry.compactTriggerTokens || []).slice(-10)) : 0;
     const observedCeiling = localCeiling || this.getGlobalObservedCeiling() || 0;
-    const gm = this.genMetaCache.get(convId) || null;
     const effCeiling = (gm && gm.maxContextTokens > 0) ? gm.maxContextTokens : observedCeiling;
     const body = buildContextBreakdownForTranscript(convId, transcriptPath, entry, effCeiling);
     if (gm) {
@@ -7344,9 +7552,15 @@ class AgyCockpitServer {
         body.serverMaxContextTokens = gm.maxContextTokens;
         body.contextSource = 'server';
       }
-      if (!(body.currentTokens > 0) && gm.estimatedTokensUsed > 0) {
-        body.currentTokens = gm.estimatedTokensUsed;
-      }
+      const authCtx = pickAuthoritativeContext(
+        body.currentTokens || 0,
+        body.currentInputTokens || 0,
+        Boolean(body.afterCheckpointHasPlanner),
+        (body.compactCount || 0) > 0,
+        gm
+      );
+      body.currentTokens = authCtx.contextTokens;
+      body.currentInputTokens = authCtx.inputTokens;
       const effCeil = body.observedCeiling || 0;
       body.ceilingExceeded = !body.serverMaxContextTokens && effCeil > 0 && (body.currentTokens || 0) > effCeil;
       body.contextRatio = effCeil > 0 && !body.ceilingExceeded
@@ -7360,17 +7574,28 @@ class AgyCockpitServer {
         );
       }
       body.tokPerSec = gm.tokPerSec || 0;
+      body.effectiveTokPerSec = gm.effectiveTokPerSec || 0;
       body.ttftMs = gm.ttftMs || 0;
     }
+    const activeHit = body.activeCacheHitPct !== null && body.activeCacheHitPct !== undefined
+      ? body.activeCacheHitPct
+      : (gm && gm.recentCacheHitPct !== null && gm.recentCacheHitPct !== undefined ? gm.recentCacheHitPct : null);
+    const latestHit = (gm && gm.latestCacheHitPct !== null && gm.latestCacheHitPct !== undefined)
+      ? gm.latestCacheHitPct
+      : body.latestCacheHitPct;
+    const cumHit = body.cumulativeCacheHitPct;
+    body.activeCacheHitPct = activeHit;
+    body.latestCacheHitPct = latestHit;
+    body.cumulativeCacheHitPct = cumHit;
+    body.cacheHitPct = activeHit !== null ? activeHit : (latestHit !== null ? latestHit : cumHit);
     if (entry) {
       const lsMeta = this.lsTrajectoryMeta.get(convId);
       body.rounds = Math.max(entry.promptCount || 0, 1);
       body.steps = Math.max(entry.stepCount || 0, (lsMeta && lsMeta.stepCount) || 0);
-      body.cacheHitPct = calcExactCacheHitPct(entry.totalInputTokens, entry.totalCacheReadTokens);
-      body.totalInputTokens = entry.totalInputTokens || 0;
-      body.totalCacheReadTokens = entry.totalCacheReadTokens || 0;
-      body.totalOutputTokens = entry.totalOutputTokens || 0;
-      body.totalTokens = entry.totalTokens || 0;
+      body.totalInputTokens = body.cumInputTokens > 0 ? body.cumInputTokens : (entry.totalInputTokens || 0);
+      body.totalCacheReadTokens = body.cumCacheReadTokens > 0 ? body.cumCacheReadTokens : (entry.totalCacheReadTokens || 0);
+      body.totalOutputTokens = body.cumOutputTokens > 0 ? body.cumOutputTokens : (entry.totalOutputTokens || 0);
+      body.totalTokens = body.totalInputTokens + body.totalCacheReadTokens + body.totalOutputTokens;
     }
     return { status: 200, body };
   }
@@ -7743,7 +7968,7 @@ class AgyCockpitServer {
     }
 
     if (req.method === 'GET' && pathname === '/api/context-breakdown') {
-      const { status, body } = this.handleContextBreakdown(query);
+      const { status, body } = await this.handleContextBreakdown(query);
       sendJson(res, status, body);
       return;
     }
@@ -7865,12 +8090,16 @@ class AgyCockpitServer {
           rounds: activeCard.rounds || 0,
           steps: activeCard.steps || 0,
           tokPerSec: activeCard.tokPerSec || 0,
+          effectiveTokPerSec: activeCard.effectiveTokPerSec || 0,
           ttftMs: activeCard.ttftMs || 0,
           totalTokens: activeCard.totalTokens || 0,
           inputTokens: activeCard.totalInputTokens || 0,
           cacheReadTokens: activeCard.totalCacheReadTokens || 0,
           outputTokens: activeCard.totalOutputTokens || 0,
           cacheHitPct: activeCard.cacheHitPct,
+          activeCacheHitPct: activeCard.activeCacheHitPct,
+          latestCacheHitPct: activeCard.latestCacheHitPct,
+          cumulativeCacheHitPct: activeCard.cumulativeCacheHitPct,
           contextTokens: activeCard.currentTokens || 0,
           contextMaxTokens: activeCard.observedCeiling || 0,
           contextPct: activeCard.contextRatio !== null ? Math.round(activeCard.contextRatio * 1000) / 10 : null,

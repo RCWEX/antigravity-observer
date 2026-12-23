@@ -1116,10 +1116,18 @@
         cacheReadTokens: 0,
         outputTokens: 0,
         totalTokens: 0,
+        activeInputTokens: 0,
+        activeCacheReadTokens: 0,
+        lastStepInputTokens: 0,
+        lastStepCacheReadTokens: 0,
+        afterCheckpointHasPlanner: false,
         contextTokens: 0,
         contextInputTokens: 0,
         compactions: 0,
         cacheHitPct: null,
+        activeCacheHitPct: null,
+        latestCacheHitPct: null,
+        cumulativeCacheHitPct: null,
         tokPerSec: 0,
         isThinking: false
       };
@@ -1129,87 +1137,112 @@
         const st = fs.statSync(tp);
         const raw = fs.readFileSync(tp, 'utf8');
         const lines = raw.split('\n');
-        let lastStepType = '';
-        let lastStepStatus = '';
-        let lastHasTools = false;
-        let lastPlannerCreatedMs = 0;
-        let lastOut = 0;
-        let lastParsedStepIndex = -1;
-        let lastPlannerStepTok = null;
-        let baseContextTokens = 0;
-        let firstPrompt = '';
+        const stepsByIdx = new Map();
+        const unindexedSteps = [];
         for (const ln of lines) {
           const s = ln.trim();
           if (!s) continue;
           try {
             const obj = JSON.parse(s);
-            const stepIdx = typeof obj.step_index === 'number' ? obj.step_index : -1;
-            const isRepeatStep = stepIdx >= 0 && stepIdx === lastParsedStepIndex;
-            if (stepIdx >= 0 && stepIdx + 1 > out.steps) {
-              out.steps = stepIdx + 1;
+            if (!obj || typeof obj !== 'object') continue;
+            if (typeof obj.step_index === 'number') {
+              const prev = stepsByIdx.get(obj.step_index);
+              if (prev) {
+                stepsByIdx.set(obj.step_index, {
+                  ...prev,
+                  ...obj,
+                  content: (typeof obj.content === 'string' && obj.content.length > 0) ? obj.content : (prev.content || ''),
+                  tool_calls: (Array.isArray(obj.tool_calls) && obj.tool_calls.length > 0) ? obj.tool_calls : (prev.tool_calls || []),
+                  input_tokens: (Number(obj.input_tokens) > 0) ? Number(obj.input_tokens) : (Number(prev.input_tokens) || 0),
+                  cache_read_tokens: (Number(obj.cache_read_tokens) > 0) ? Number(obj.cache_read_tokens) : (Number(prev.cache_read_tokens) || 0),
+                  output_tokens: (Number(obj.output_tokens) > 0) ? Number(obj.output_tokens) : (Number(prev.output_tokens) || 0)
+                });
+              } else {
+                stepsByIdx.set(obj.step_index, obj);
+              }
+            } else {
+              unindexedSteps.push(obj);
             }
-            const t = obj.type || '';
-            lastStepType = t;
-            lastStepStatus = obj.status || '';
-            lastHasTools = Array.isArray(obj.tool_calls) && obj.tool_calls.length > 0;
-            if (t === 'USER_INPUT') {
-              if (!isRepeatStep) {
-                out.rounds += 1;
-                if (!firstPrompt && typeof obj.content === 'string' && obj.content.trim()) {
-                  firstPrompt = obj.content.trim();
-                }
-              }
-            } else if (t === 'CHECKPOINT') {
-              if (!isRepeatStep) {
-                out.compactions += 1;
-                const content = typeof obj.content === 'string' ? obj.content : '';
-                const truncMatch = /<truncated\s+(\d+)\s+bytes>/i.exec(content);
-                const extraBytes = truncMatch ? (parseInt(truncMatch[1], 10) || 0) : 0;
-                const summaryTokens = Math.max(500, Math.round((content.length + extraBytes) / 4));
-                const baseTok = baseContextTokens > 0 ? baseContextTokens : 21000;
-                const estimatedPostCompact = baseTok + summaryTokens;
-                out.contextTokens = out.contextTokens > 0
-                  ? Math.min(out.contextTokens, estimatedPostCompact)
-                  : estimatedPostCompact;
-                out.contextInputTokens = out.contextTokens;
-              }
-            } else if (t === 'PLANNER_RESPONSE') {
-              const i = Number(obj.input_tokens) > 0 ? Number(obj.input_tokens) : 0;
-              const c = Number(obj.cache_read_tokens) > 0 ? Number(obj.cache_read_tokens) : 0;
-              const o = Number(obj.output_tokens) > 0 ? Number(obj.output_tokens) : 0;
-              const prevTok = (isRepeatStep && lastPlannerStepTok) ? lastPlannerStepTok : { i: 0, c: 0, o: 0 };
-              const effI = i > 0 ? i : prevTok.i;
-              const effC = c > 0 ? c : prevTok.c;
-              const effO = o > 0 ? o : prevTok.o;
-              const deltaI = effI - prevTok.i;
-              const deltaC = effC - prevTok.c;
-              const deltaO = effO - prevTok.o;
-              out.inputTokens = Math.max(0, out.inputTokens + deltaI);
-              out.cacheReadTokens = Math.max(0, out.cacheReadTokens + deltaC);
-              out.outputTokens = Math.max(0, out.outputTokens + deltaO);
-              lastPlannerStepTok = { i: effI, c: effC, o: effO };
-              const effInTot = effI + effC;
-              const effCtxTot = effInTot + effO;
-              if (effCtxTot > 0) {
-                if (!baseContextTokens && effInTot > 0) {
-                  const firstPromptTok = firstPrompt ? Math.round(firstPrompt.length / 4) : 0;
-                  baseContextTokens = Math.max(4000, effInTot - firstPromptTok);
-                }
-                out.contextInputTokens = effInTot;
-                out.contextTokens = effCtxTot;
-              }
-              if (obj.created_at) {
-                const ms = Date.parse(obj.created_at);
-                if (ms > 0) lastPlannerCreatedMs = ms;
-              }
-              if (effO > 0) lastOut = effO;
-            }
-            if (stepIdx >= 0) lastParsedStepIndex = stepIdx;
           } catch {}
         }
+        const steps = [
+          ...[...stepsByIdx.entries()].sort((a, b) => a[0] - b[0]).map((e) => e[1]),
+          ...unindexedSteps
+        ];
+        let lastCheckpointIdx = -1;
+        for (let idx = 0; idx < steps.length; idx++) {
+          if (steps[idx].type === 'CHECKPOINT') lastCheckpointIdx = idx;
+        }
+        let lastStepType = '';
+        let lastStepStatus = '';
+        let lastHasTools = false;
+        let baseContextTokens = 0;
+        let firstPrompt = '';
+        for (let idx = 0; idx < steps.length; idx++) {
+          const obj = steps[idx];
+          const isActive = idx > lastCheckpointIdx;
+          const stepIdx = typeof obj.step_index === 'number' ? obj.step_index : -1;
+          if (stepIdx >= 0 && stepIdx + 1 > out.steps) out.steps = stepIdx + 1;
+          const t = obj.type || '';
+          lastStepType = t;
+          lastStepStatus = obj.status || '';
+          lastHasTools = Array.isArray(obj.tool_calls) && obj.tool_calls.length > 0;
+          if (t === 'USER_INPUT') {
+            out.rounds += 1;
+            if (!firstPrompt && typeof obj.content === 'string' && obj.content.trim()) {
+              firstPrompt = obj.content.trim();
+            }
+          } else if (t === 'CHECKPOINT') {
+            out.compactions += 1;
+            const content = typeof obj.content === 'string' ? obj.content : '';
+            const truncMatch = /<truncated\s+(\d+)\s+bytes>/i.exec(content);
+            const extraBytes = truncMatch ? (parseInt(truncMatch[1], 10) || 0) : 0;
+            const summaryTokens = Math.max(500, Math.round((content.length + extraBytes) / 4));
+            const baseTok = baseContextTokens > 0 ? baseContextTokens : 21000;
+            const estimatedPostCompact = baseTok + summaryTokens;
+            out.contextTokens = out.contextTokens > 0
+              ? Math.min(out.contextTokens, estimatedPostCompact)
+              : estimatedPostCompact;
+            out.contextInputTokens = out.contextTokens;
+          } else if (t === 'PLANNER_RESPONSE') {
+            const i = Number(obj.input_tokens) > 0 ? Number(obj.input_tokens) : 0;
+            const c = Number(obj.cache_read_tokens) > 0 ? Number(obj.cache_read_tokens) : 0;
+            const o = Number(obj.output_tokens) > 0 ? Number(obj.output_tokens) : 0;
+            out.inputTokens += i;
+            out.cacheReadTokens += c;
+            out.outputTokens += o;
+            const inTot = i + c;
+            const ctxTot = inTot + o;
+            if (isActive) {
+              out.activeInputTokens += i;
+              out.activeCacheReadTokens += c;
+            }
+            if (ctxTot > 0) {
+              if (!baseContextTokens && inTot > 0) {
+                const firstPromptTok = firstPrompt ? Math.round(firstPrompt.length / 4) : 0;
+                baseContextTokens = Math.max(4000, inTot - firstPromptTok);
+              }
+              if (isActive) {
+                out.contextInputTokens = inTot;
+                out.contextTokens = ctxTot;
+                out.lastStepInputTokens = i;
+                out.lastStepCacheReadTokens = c;
+                if (inTot > 0) out.afterCheckpointHasPlanner = true;
+              }
+            }
+          }
+        }
         out.totalTokens = out.inputTokens + out.cacheReadTokens + out.outputTokens;
-        const denom = out.inputTokens + out.cacheReadTokens;
-        out.cacheHitPct = denom > 0 ? Math.min(100, Math.round((out.cacheReadTokens / denom) * 1000) / 10) : null;
+        const calcHit = (inT, cT) => {
+          const d = inT + cT;
+          return d > 0 ? Math.min(100, Math.round((cT / d) * 1000) / 10) : null;
+        };
+        out.cumulativeCacheHitPct = calcHit(out.inputTokens, out.cacheReadTokens);
+        out.activeCacheHitPct = calcHit(out.activeInputTokens, out.activeCacheReadTokens);
+        out.latestCacheHitPct = calcHit(out.lastStepInputTokens, out.lastStepCacheReadTokens);
+        out.cacheHitPct = out.activeCacheHitPct !== null
+          ? out.activeCacheHitPct
+          : (out.latestCacheHitPct !== null ? out.latestCacheHitPct : out.cumulativeCacheHitPct);
         if (out.rounds === 0 && out.steps > 0) out.rounds = 1;
         out.isThinking =
           Date.now() - st.mtimeMs < 180000 &&
@@ -1613,6 +1646,22 @@
           const list = gmRes && Array.isArray(gmRes.generatorMetadata) ? gmRes.generatorMetadata : [];
           let maxContextTokens = 0;
           let estimatedTokensUsed = 0;
+          let latestUsageInputTokens = 0;
+          let latestUsageContextTokens = 0;
+          let latestUsageCacheRead = 0;
+          let latestUsageCacheDenom = 0;
+          let recentCacheReadSum = 0;
+          let recentCacheDenomSum = 0;
+          let recentUsageCount = 0;
+          let latestModelKey = '';
+          let lastStepTokPerSec = 0;
+          let lastStepStreamMs = 0;
+          let lastStepOutTok = 0;
+          let lastStepTtftMs = 0;
+          let lastStepEffectiveTokPerSec = 0;
+          let sameModelOutSum = 0;
+          let sameModelStreamMsSum = 0;
+          let chatModelsSeen = 0;
           let modelLabel = '';
           let ttftMs = 0;
           const speedSamples = [];
@@ -1622,9 +1671,10 @@
             const item = list[i];
             const cm = item && item.chatModel;
             if (!cm) continue;
+            chatModelsSeen++;
+            const mEnum = (item.plannerConfig && item.plannerConfig.requestedModel && (item.plannerConfig.requestedModel.model || item.plannerConfig.requestedModel.alias)) || cm.model || '';
+            const rawLbl = cm.modelDisplayName || (item.plannerConfig && item.plannerConfig.modelName) || cm.responseModel || '';
             if (!modelLabel) {
-              const mEnum = (item.plannerConfig && item.plannerConfig.requestedModel && (item.plannerConfig.requestedModel.model || item.plannerConfig.requestedModel.alias)) || cm.model || '';
-              const rawLbl = cm.modelDisplayName || (item.plannerConfig && item.plannerConfig.modelName) || cm.responseModel || '';
               modelLabel = (mEnum && modelMap.get(String(mEnum))) || (rawLbl && modelMap.get(String(rawLbl).toLowerCase())) || rawLbl || mEnum || '';
             }
             const cwm = cm.chatStartMetadata && cm.chatStartMetadata.contextWindowMetadata;
@@ -1646,19 +1696,62 @@
               }
             }
             const sm = parseDurationMs(cm.streamingDuration);
+            const curTtft = parseDurationMs(cm.timeToFirstToken);
+            if (!ttftMs && curTtft > 0) ttftMs = curTtft;
             const usage = cm.usage || {};
+            const uIn = Number(usage.inputTokens) || 0;
+            const uCacheRead = Number(usage.cacheReadTokens) || 0;
+            const uCacheWrite = Number(usage.cacheWriteTokens) || 0;
             const respOut = Number(usage.responseOutputTokens) || 0;
             const thinkOut = Number(usage.thinkingOutputTokens) || 0;
-            const ot = respOut > 0 ? respOut : (thinkOut === 0 ? (Number(usage.outputTokens) || 0) : 0);
-            if (sm > 0 && ot > 0) {
-              const spd = Math.round((ot / (sm / 1000)) * 10) / 10;
-              if (spd > 0 && spd <= 600) {
-                if (sm >= 800 && speedSamples.length < 5) speedSamples.push(spd);
-                else if (sm >= 450 && fallbackSamples.length < 3) fallbackSamples.push(spd);
+            const rawOut = Number(usage.outputTokens) || 0;
+            const totalOut = Math.max(rawOut, respOut + thinkOut);
+            const uPromptIn = uIn + uCacheRead + uCacheWrite;
+            const uCtxTot = uPromptIn + totalOut;
+            const itemModelKey = String(cm.model || mEnum || rawLbl || '');
+
+            if (uPromptIn > 0 && (cwm || uPromptIn >= 1000)) {
+              if (!latestUsageContextTokens) {
+                latestUsageInputTokens = uPromptIn;
+                latestUsageContextTokens = uCtxTot;
+                latestUsageCacheRead = uCacheRead;
+                latestUsageCacheDenom = uPromptIn;
+              }
+              if (recentUsageCount < 10) {
+                recentCacheReadSum += uCacheRead;
+                recentCacheDenomSum += uPromptIn;
+                recentUsageCount++;
               }
             }
-            if (!ttftMs) ttftMs = parseDurationMs(cm.timeToFirstToken);
-            if (maxContextTokens > 0 && speedSamples.length >= 5 && modelLabel) break;
+            if (!latestModelKey && itemModelKey && (uPromptIn > 0 || totalOut > 0)) {
+              latestModelKey = itemModelKey;
+            }
+            if (sm >= 250 && totalOut >= 15) {
+              const spd = Math.round((totalOut / (sm / 1000)) * 10) / 10;
+              if (spd > 0 && spd <= 1500) {
+                if (!lastStepTokPerSec) {
+                  lastStepTokPerSec = spd;
+                  lastStepStreamMs = sm;
+                  lastStepOutTok = totalOut;
+                  lastStepTtftMs = curTtft;
+                  lastStepEffectiveTokPerSec = (curTtft + sm) > 0
+                    ? Math.round((totalOut / ((curTtft + sm) / 1000)) * 10) / 10
+                    : spd;
+                }
+                if (sm >= 300 && totalOut >= 20) {
+                  if (!latestModelKey || !itemModelKey || itemModelKey === latestModelKey) {
+                    if (speedSamples.length < 3) {
+                      speedSamples.push(spd);
+                      sameModelOutSum += totalOut;
+                      sameModelStreamMsSum += sm;
+                    }
+                  } else if (fallbackSamples.length < 3) {
+                    fallbackSamples.push(spd);
+                  }
+                }
+              }
+            }
+            if (chatModelsSeen >= 12 && maxContextTokens > 0 && latestUsageContextTokens > 0 && speedSamples.length >= 3 && modelLabel) break;
           }
           const calcSpeedMedian = (arr) => {
             if (!arr || arr.length === 0) return 0;
@@ -1667,12 +1760,50 @@
             const raw = sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
             return Math.round(raw * 10) / 10;
           };
-          const tokPerSec = speedSamples.length > 0 ? calcSpeedMedian(speedSamples) : calcSpeedMedian(fallbackSamples);
-          gm = { maxContextTokens, estimatedTokensUsed, modelLabel, ttftMs, tokPerSec, tokenBreakdown };
+          const weightedSameModel = sameModelStreamMsSum > 0
+            ? Math.round((sameModelOutSum / (sameModelStreamMsSum / 1000)) * 10) / 10
+            : 0;
+          const medianFallback = calcSpeedMedian(speedSamples.length > 0 ? speedSamples : fallbackSamples);
+          const tokPerSec = (lastStepStreamMs >= 1000 && lastStepOutTok >= 80 && lastStepTokPerSec > 0)
+            ? lastStepTokPerSec
+            : (weightedSameModel || lastStepTokPerSec || medianFallback || 0);
+          const latestCacheHitPct = latestUsageCacheDenom > 0
+            ? Math.min(100, Math.round((latestUsageCacheRead / latestUsageCacheDenom) * 1000) / 10)
+            : null;
+          const recentCacheHitPct = recentCacheDenomSum > 0
+            ? Math.min(100, Math.round((recentCacheReadSum / recentCacheDenomSum) * 1000) / 10)
+            : null;
+          gm = {
+            maxContextTokens,
+            estimatedTokensUsed,
+            latestUsageContextTokens,
+            latestUsageInputTokens,
+            latestCacheHitPct,
+            recentCacheHitPct,
+            modelLabel,
+            ttftMs: lastStepTtftMs || ttftMs,
+            tokPerSec,
+            effectiveTokPerSec: lastStepEffectiveTokPerSec,
+            tokenBreakdown
+          };
           fallbackMetaCache.set(convId, { ts: now, steps: parsed.steps, data: gm });
         }
 
-        const ctxTok = parsed.contextTokens > 0 ? parsed.contextTokens : (gm.estimatedTokensUsed || 0);
+        const isPostCompactNoPlanner = parsed.compactions > 0 && !parsed.afterCheckpointHasPlanner;
+        const ctxTok = isPostCompactNoPlanner
+          ? parsed.contextTokens
+          : ((gm.latestUsageContextTokens > 0 && (parsed.contextTokens === 0 || gm.latestUsageContextTokens > parsed.contextTokens))
+              ? gm.latestUsageContextTokens
+              : (parsed.contextTokens > 0 ? parsed.contextTokens : (gm.estimatedTokensUsed || 0)));
+        const ctxInTok = isPostCompactNoPlanner
+          ? parsed.contextInputTokens
+          : ((gm.latestUsageContextTokens > 0 && (parsed.contextTokens === 0 || gm.latestUsageContextTokens > parsed.contextTokens))
+              ? (gm.latestUsageInputTokens || parsed.contextInputTokens)
+              : parsed.contextInputTokens);
+        const activeHit = parsed.activeCacheHitPct !== null ? parsed.activeCacheHitPct : gm.recentCacheHitPct;
+        const latestHit = gm.latestCacheHitPct !== null && gm.latestCacheHitPct !== undefined ? gm.latestCacheHitPct : parsed.latestCacheHitPct;
+        const cumHit = parsed.cumulativeCacheHitPct;
+        const primaryHit = activeHit !== null && activeHit !== undefined ? activeHit : (latestHit !== null && latestHit !== undefined ? latestHit : cumHit);
         const ctxMax = gm.maxContextTokens || 0;
         const zeroConvPct = (parsed.steps === 0 && ctxTok === 0) ? 0 : null;
         const waitHit = waitingProjects.find((w) => w.convId === convId) || null;
@@ -1692,12 +1823,16 @@
           rounds: parsed.rounds,
           steps: parsed.steps,
           tokPerSec: gm.tokPerSec || parsed.tokPerSec || 0,
+          effectiveTokPerSec: gm.effectiveTokPerSec || 0,
           ttftMs: gm.ttftMs || 0,
           totalTokens: parsed.totalTokens,
           inputTokens: parsed.inputTokens,
           cacheReadTokens: parsed.cacheReadTokens,
           outputTokens: parsed.outputTokens,
-          cacheHitPct: parsed.cacheHitPct,
+          cacheHitPct: primaryHit,
+          activeCacheHitPct: activeHit,
+          latestCacheHitPct: latestHit,
+          cumulativeCacheHitPct: cumHit,
           contextTokens: ctxTok,
           contextMaxTokens: ctxMax,
           contextPct: ctxMax > 0 ? Math.min(100, Math.round((ctxTok / ctxMax) * 1000) / 10) : zeroConvPct,
@@ -1708,7 +1843,7 @@
             label: parsed.compactions >= 10 ? 'Polluted' : (parsed.compactions >= 6 ? 'Heavy' : (parsed.compactions >= 3 ? 'Warm' : 'Fresh'))
           },
           tokenBreakdown: gm.tokenBreakdown
-            ? scaleTokenBreakdown(gm.tokenBreakdown, parsed.contextInputTokens || 0, ctxTok)
+            ? scaleTokenBreakdown(gm.tokenBreakdown, ctxInTok || 0, ctxTok)
             : null
         };
       }

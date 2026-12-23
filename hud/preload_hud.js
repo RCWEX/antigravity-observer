@@ -2995,7 +2995,7 @@
         <div class="gn-card-sec">
           <div class="gn-card-sec-title">
             <span class="gn-ico-label">${ICONS.activity}<span>本对话已使用 Token</span></span>
-            <span class="gn-mono">${conv ? `${conv.rounds || 0}轮 ${conv.steps || 0}步${conv.tokPerSec > 0 ? ` · ${conv.tokPerSec} tok/s` : ''}` : '新对话'}</span>
+            <span class="gn-mono" title="${conv ? esc([conv.ttftMs > 0 ? `TTFT ${(conv.ttftMs / 1000).toFixed(1)}s` : '', conv.effectiveTokPerSec > 0 ? `含首字综合 ${conv.effectiveTokPerSec} tok/s` : ''].filter(Boolean).join(' · ')) : ''}">${conv ? `${conv.rounds || 0}轮 ${conv.steps || 0}步${conv.tokPerSec > 0 ? ` · ${conv.tokPerSec} tok/s` : ''}` : '新对话'}</span>
           </div>
           ${conv ? `
             <div class="gn-kv-grid">
@@ -3003,9 +3003,9 @@
                 <div class="gn-kv-k">累计总 Token</div>
                 <div class="gn-kv-v gn-mono">${fmtTok(conv.totalTokens)} tok</div>
               </div>
-              <div class="gn-kv">
+              <div class="gn-kv" title="${esc([conv.activeCacheHitPct != null ? `当前窗口 ${conv.activeCacheHitPct}%` : '', conv.latestCacheHitPct != null ? `最近一步 ${conv.latestCacheHitPct}%` : '', conv.cumulativeCacheHitPct != null ? `全程 ${conv.cumulativeCacheHitPct}%` : ''].filter(Boolean).join(' · '))}">
                 <div class="gn-kv-k">缓存命中率</div>
-                <div class="gn-kv-v gn-mono" style="color:#60a5fa;">${hitStr}</div>
+                <div class="gn-kv-v gn-mono" style="color:#60a5fa;">${hitStr}${(conv.latestCacheHitPct != null && Math.abs(conv.latestCacheHitPct - (conv.cacheHitPct ?? 0)) >= 2) ? `<span style="font-size:9.5px;font-weight:400;color:var(--muted-foreground,#8e8e93);margin-left:4px;">最新 ${conv.latestCacheHitPct}%</span>` : ''}</div>
               </div>
             </div>
             <div class="gn-sub-breakdown gn-mono">
@@ -4864,8 +4864,21 @@
         }
       }
 
-      const rawHit = (bd && bd.cacheHitPct !== undefined) ? bd.cacheHitPct : (modalConv ? modalConv.cacheHitPct : null);
+      const rawHit = (bd && bd.cacheHitPct !== undefined && bd.cacheHitPct !== null) ? bd.cacheHitPct : (modalConv ? modalConv.cacheHitPct : null);
       const hitText = rawHit !== null && rawHit !== undefined ? `${rawHit}%` : '—';
+      const latestHitVal = (bd && bd.latestCacheHitPct != null) ? bd.latestCacheHitPct : (modalConv && modalConv.latestCacheHitPct != null ? modalConv.latestCacheHitPct : null);
+      const cumHitVal = (bd && bd.cumulativeCacheHitPct != null) ? bd.cumulativeCacheHitPct : (modalConv && modalConv.cumulativeCacheHitPct != null ? modalConv.cumulativeCacheHitPct : null);
+      const hitSubText = [
+        latestHitVal != null ? `最新 ${latestHitVal}%` : '',
+        cumHitVal != null ? `全程 ${cumHitVal}%` : ''
+      ].filter(Boolean).join(' · ');
+      const curSpd = (bd && bd.tokPerSec) || (modalConv && modalConv.tokPerSec) || 0;
+      const curTtftMs = (bd && bd.ttftMs) || (modalConv && modalConv.ttftMs) || 0;
+      const curEffSpd = (bd && bd.effectiveTokPerSec) || (modalConv && modalConv.effectiveTokPerSec) || 0;
+      const spdSubText = [
+        curTtftMs > 0 ? `TTFT ${(curTtftMs / 1000).toFixed(1)}s` : '',
+        (curEffSpd > 0 && curEffSpd !== curSpd) ? `含首字 ${curEffSpd}` : ''
+      ].filter(Boolean).join(' · ');
       const curStatsFs = Math.max(9, Math.min(16, Math.round((Number(hud.prefs.statsBarFontSize) || 10.5) * 2) / 2));
 
       const bodyHtml = `
@@ -4899,10 +4912,12 @@
           <div class="gn-box">
             <div class="gn-kv-k">精准缓存命中率</div>
             <div class="gn-kv-v gn-mono" style="font-size:14.5px;color:#60a5fa;">${hitText}</div>
+            ${hitSubText ? `<div class="gn-kv-k gn-mono" style="font-size:10px;margin-top:2px;">${esc(hitSubText)}</div>` : ''}
           </div>
           <div class="gn-box">
             <div class="gn-kv-k">实时生成速度</div>
-            <div class="gn-kv-v gn-mono" style="font-size:14.5px;">${((bd && bd.tokPerSec) || (modalConv && modalConv.tokPerSec) || 0)} tok/s</div>
+            <div class="gn-kv-v gn-mono" style="font-size:14.5px;">${curSpd} tok/s</div>
+            ${spdSubText ? `<div class="gn-kv-k gn-mono" style="font-size:10px;margin-top:2px;">${esc(spdSubText)}</div>` : ''}
           </div>
         </div>
 
