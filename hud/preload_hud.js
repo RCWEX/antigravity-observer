@@ -811,6 +811,43 @@
 .gn-del-btn:hover {
   color: #ef4444;
 }
+.gn-sound-list {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.gn-sound-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--foreground, #fff) 5%, transparent);
+  font-size: 10.5px;
+}
+.gn-sound-meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.gn-sound-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.72;
+  font-size: 10px;
+}
+.gn-sound-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
 
 /* Floating Heart / Sparkle Particles */
 .gn-particle {
@@ -1180,6 +1217,10 @@
         soundSet: 'boing',
         volume: 0.78,
         customAudioPath: '',
+        customSounds: { press: '', release: '', complete: '', review: '' },
+        customSoundNames: { press: '', release: '', complete: '', review: '' },
+        avoidScrollbar: false,
+        scrollbarMargin: 16,
         completionEasterEgg: true,
         completionSound: false,
         turnCostBubble: true,
@@ -1196,6 +1237,7 @@
       builtinSkins: { purple: {}, heterochromia: {} },
       soundsB64: {},
       customAudio: null,
+      customSounds: { press: null, release: null, complete: null, review: null },
       activeConvId: '__init__',
       refreshSeq: 0,
       state: null,
@@ -1330,19 +1372,36 @@
       }
     }
 
+    function getCustomSoundAsset(slot) {
+      if (hud.customSounds && hud.customSounds[slot] && hud.customSounds[slot].b64) {
+        return hud.customSounds[slot];
+      }
+      if (slot === 'release' && hud.customAudio && hud.customAudio.b64) {
+        return hud.customAudio;
+      }
+      return null;
+    }
+
     function warmActiveSounds() {
       if (!hud.prefs.soundEnabled) return;
       if (hud.composing) return;
       const set = hud.prefs.soundSet || 'boing';
-      if (set === 'custom' && hud.customAudio && hud.customAudio.b64) {
-        void decodeSoundKey('custom', hud.customAudio.b64);
+      if (set === 'custom') {
+        const pressAsset = getCustomSoundAsset('press');
+        const relAsset = getCustomSoundAsset('release');
+        if (pressAsset) void decodeSoundKey('custom_press', pressAsset.b64);
+        if (relAsset) void decodeSoundKey('custom_release', relAsset.b64);
       } else {
         const activeSet = ['boing', 'nya', 'duck'].includes(set) ? set : 'boing';
         if (hud.soundsB64[`${activeSet}_press`]) void decodeSoundKey(`${activeSet}_press`, hud.soundsB64[`${activeSet}_press`]);
         if (hud.soundsB64[`${activeSet}_release`]) void decodeSoundKey(`${activeSet}_release`, hud.soundsB64[`${activeSet}_release`]);
       }
-      if (hud.soundsB64.combo_chime) void decodeSoundKey('combo_chime', hud.soundsB64.combo_chime);
-      if (hud.soundsB64.review_alert) void decodeSoundKey('review_alert', hud.soundsB64.review_alert);
+      const completeAsset = getCustomSoundAsset('complete');
+      if (completeAsset) void decodeSoundKey('custom_complete', completeAsset.b64);
+      else if (hud.soundsB64.combo_chime) void decodeSoundKey('combo_chime', hud.soundsB64.combo_chime);
+      const reviewAsset = getCustomSoundAsset('review');
+      if (reviewAsset) void decodeSoundKey('custom_review', reviewAsset.b64);
+      else if (hud.soundsB64.review_alert) void decodeSoundKey('review_alert', hud.soundsB64.review_alert);
     }
 
     function playOscFallback(kind) {
@@ -1437,7 +1496,19 @@
     function playPressSound() {
       if (!hud.prefs.soundEnabled) return;
       const set = hud.prefs.soundSet || 'boing';
-      if (set === 'custom') return;
+      if (set === 'custom') {
+        const pressAsset = getCustomSoundAsset('press');
+        if (!pressAsset) return;
+        const buf = decodedAudio.custom_press;
+        if (buf) {
+          lastPressPlayback = { startedAt: performance.now(), duration: buf.duration, key: 'custom_press' };
+          playDecodedBuffer(buf, 0);
+        } else {
+          lastPressPlayback = { startedAt: performance.now(), duration: 0.08, key: 'custom_press' };
+          playKeyedSound('custom_press', pressAsset.b64, 0, 'press');
+        }
+        return;
+      }
       const key = `${set}_press`;
       const b64 = hud.soundsB64[key];
       const buf = decodedAudio[key];
@@ -1452,18 +1523,17 @@
 
     function playPokeReleaseSound(isCombo = false) {
       if (!hud.prefs.soundEnabled) return;
-      if (isCombo && hud.soundsB64.combo_chime) {
-        playKeyedSound('combo_chime', hud.soundsB64.combo_chime, 0.02, 'release');
-        return;
+      if (isCombo) {
+        const completeAsset = getCustomSoundAsset('complete');
+        if (completeAsset) {
+          playKeyedSound('custom_complete', completeAsset.b64, 0.02, 'release');
+          return;
+        }
+        if (hud.soundsB64.combo_chime) {
+          playKeyedSound('combo_chime', hud.soundsB64.combo_chime, 0.02, 'release');
+          return;
+        }
       }
-      const set = hud.prefs.soundSet || 'boing';
-      if (set === 'custom' && hud.customAudio && hud.customAudio.b64) {
-        playKeyedSound('custom', hud.customAudio.b64, 0, 'release');
-        return;
-      }
-      const activeSet = ['boing', 'nya', 'duck'].includes(set) ? set : 'boing';
-      const key = `${activeSet}_release`;
-      const b64 = hud.soundsB64[key];
       let delaySec = 0;
       if (lastPressPlayback.startedAt > 0 && lastPressPlayback.duration > 0) {
         const elapsed = (performance.now() - lastPressPlayback.startedAt) / 1000;
@@ -1472,11 +1542,28 @@
           delaySec = Math.max(0, remain - RELEASE_LEAD_MS / 1000);
         }
       }
+      const set = hud.prefs.soundSet || 'boing';
+      if (set === 'custom') {
+        const relAsset = getCustomSoundAsset('release');
+        if (relAsset) {
+          playKeyedSound('custom_release', relAsset.b64, delaySec, 'release');
+          return;
+        }
+        if (getCustomSoundAsset('press')) return;
+      }
+      const activeSet = ['boing', 'nya', 'duck'].includes(set) ? set : 'boing';
+      const key = `${activeSet}_release`;
+      const b64 = hud.soundsB64[key];
       playKeyedSound(key, b64, delaySec, 'release');
     }
 
     function playCompletionSound() {
       if (!hud.prefs.soundEnabled || !hud.prefs.completionSound) return;
+      const customComplete = getCustomSoundAsset('complete');
+      if (customComplete) {
+        playKeyedSound('custom_complete', customComplete.b64, 0, 'release');
+        return;
+      }
       if (hud.soundsB64.combo_chime) {
         playKeyedSound('combo_chime', hud.soundsB64.combo_chime, 0, 'release');
       }
@@ -1484,7 +1571,36 @@
 
     function playReviewAlertSound() {
       if (!hud.prefs.soundEnabled || hud.prefs.reviewAlertSound === false) return;
+      const customReview = getCustomSoundAsset('review');
+      if (customReview) {
+        playKeyedSound('custom_review', customReview.b64, 0, 'alert');
+        return;
+      }
       playKeyedSound('review_alert', hud.soundsB64.review_alert, 0, 'alert');
+    }
+
+    function previewSoundSlot(slot) {
+      if (!hud.prefs.soundEnabled) savePrefsPatch({ soundEnabled: true });
+      warmActiveSounds();
+      const set = hud.prefs.soundSet || 'boing';
+      const activeSet = ['boing', 'nya', 'duck'].includes(set) ? set : 'boing';
+      if (slot === 'press') {
+        const a = getCustomSoundAsset('press');
+        if (a) playKeyedSound('custom_press', a.b64, 0, 'press');
+        else playKeyedSound(`${activeSet}_press`, hud.soundsB64[`${activeSet}_press`], 0, 'press');
+      } else if (slot === 'release') {
+        const a = getCustomSoundAsset('release');
+        if (a) playKeyedSound('custom_release', a.b64, 0, 'release');
+        else playKeyedSound(`${activeSet}_release`, hud.soundsB64[`${activeSet}_release`], 0, 'release');
+      } else if (slot === 'complete') {
+        const a = getCustomSoundAsset('complete');
+        if (a) playKeyedSound('custom_complete', a.b64, 0, 'release');
+        else playKeyedSound('combo_chime', hud.soundsB64.combo_chime, 0, 'release');
+      } else if (slot === 'review') {
+        const a = getCustomSoundAsset('review');
+        if (a) playKeyedSound('custom_review', a.b64, 0, 'alert');
+        else playKeyedSound('review_alert', hud.soundsB64.review_alert, 0, 'alert');
+      }
     }
 
     // ---- Shared Conversation Sync ----
@@ -1663,6 +1779,12 @@
       };
     }
 
+    function getRightEdgeInset() {
+      if (!hud.prefs.avoidScrollbar) return 0;
+      const v = Number(hud.prefs.scrollbarMargin);
+      return Number.isFinite(v) ? Math.max(6, Math.min(48, Math.round(v))) : 16;
+    }
+
     function anchorToLeftTop(anchor, size) {
       const vw = Math.max(200, window.innerWidth || 1280);
       const vh = Math.max(200, window.innerHeight || 800);
@@ -1671,8 +1793,15 @@
       const maxTop = Math.max(0, vh - size);
       const hDist = Math.min(Math.max(0, Number(a.hDist) || 0), maxLeft);
       const vDist = Math.min(Math.max(0, Number(a.vDist) || 0), maxTop);
+      if (a.hAnchor === 'left') {
+        return {
+          left: hDist,
+          top: a.vAnchor === 'top' ? vDist : Math.max(0, vh - size - vDist)
+        };
+      }
+      const effHDist = Math.min(Math.max(hDist, getRightEdgeInset()), maxLeft);
       return {
-        left: a.hAnchor === 'left' ? hDist : Math.max(0, vw - size - hDist),
+        left: Math.max(0, vw - size - effHDist),
         top: a.vAnchor === 'top' ? vDist : Math.max(0, vh - size - vDist)
       };
     }
@@ -1694,7 +1823,8 @@
       const sz = hud.prefs.size || 112;
       const vw = Math.max(200, window.innerWidth || 1280);
       const vh = Math.max(200, window.innerHeight || 800);
-      const clampedL = Math.min(Math.max(0, Math.round(left)), Math.max(0, vw - sz));
+      const maxLeft = Math.max(0, vw - sz - getRightEdgeInset());
+      const clampedL = Math.min(Math.max(0, Math.round(left)), maxLeft);
       const clampedT = Math.min(Math.max(0, Math.round(top)), Math.max(0, vh - sz));
       root.style.left = `${clampedL}px`;
       root.style.top = `${clampedT}px`;
@@ -2968,9 +3098,17 @@
       const curSet = hud.prefs.soundSet || 'boing';
       const a = hud.prefs.anchor || { hAnchor: 'right', vAnchor: 'bottom' };
       const curCorner = `${a.vAnchor}-${a.hAnchor}`;
-      const customLabel = hud.customAudio && hud.customAudio.name
-        ? hud.customAudio.name
-        : (hud.prefs.customAudioPath ? hud.prefs.customAudioPath.split(/[\\/]/).pop() : '未选择');
+      const csMap = hud.customSounds || {};
+      const csPaths = hud.prefs.customSounds || {};
+      const csNames = hud.prefs.customSoundNames || {};
+      const soundSlotsMeta = [
+        ['press', '点下音效'],
+        ['release', '松开音效'],
+        ['complete', '完成提示音'],
+        ['review', '审核提醒音']
+      ];
+      const hasAnyCustomSound = soundSlotsMeta.some(([k]) => Boolean((csMap[k] && csMap[k].b64) || csPaths[k] || (k === 'release' && hud.prefs.customAudioPath)));
+      const curScrollbarMargin = Math.max(6, Math.min(48, Math.round(Number(hud.prefs.scrollbarMargin) || 16)));
       const customDialogues = Array.isArray(hud.prefs.customDialogues) ? hud.prefs.customDialogues : [];
       const cf = hud.prefs.customFrames || {};
       const hasCustomFrame = Boolean(cf.idle || cf.eat || cf.xd || cf.grin || cf.wait);
@@ -3129,10 +3267,36 @@
           <div class="gn-set-label"><span style="font-size:10.5px;opacity:.8;">音量</span><span class="gn-mono" data-gn-val="volume">${curVol}%</span></div>
           <input type="range" class="gn-range" min="0" max="100" step="5" value="${curVol}" data-gn-range="volume" />
           <div class="gn-card-actions" style="margin-top:6px;">
-            <button type="button" class="gn-btn" data-gn-pet="test-sound">▶ 试听</button>
-            <button type="button" class="gn-btn" data-gn-pet="pick-audio">🎵 选本地音频</button>
+            <button type="button" class="gn-btn" data-gn-pet="test-sound">▶ 试听当前戳音</button>
           </div>
-          ${curSet === 'custom' ? `<div style="font-size:10px;opacity:.75;margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">当前自定义: ${esc(customLabel)}</div>` : ''}
+          <div class="gn-set-label" style="margin-top:8px;">
+            <span style="font-size:10.5px;opacity:.88;">🎵 自定义各场景音效</span>
+            ${hasAnyCustomSound ? `<button type="button" class="gn-chip" data-gn-pet="reset-audio-all">↺ 全部恢复默认</button>` : `<span style="font-size:9.5px;opacity:.6;">支持 wav/mp3/ogg 等</span>`}
+          </div>
+          <div class="gn-sound-list">
+            ${soundSlotsMeta.map(([slot, label]) => {
+              const asset = csMap[slot];
+              const pathStr = csPaths[slot] || (slot === 'release' ? hud.prefs.customAudioPath : '');
+              const isSet = Boolean((asset && asset.b64) || pathStr);
+              const fileLabel = isSet
+                ? ((asset && asset.name) || csNames[slot] || String(pathStr).split(/[\\/]/).pop() || '已设置')
+                : '默认';
+              return `
+                <div class="gn-sound-item">
+                  <div class="gn-sound-meta">
+                    <span style="white-space:nowrap;font-weight:600;">${label}</span>
+                    <span class="gn-sound-name" title="${esc(fileLabel)}">${esc(fileLabel)}</span>
+                  </div>
+                  <div class="gn-sound-actions">
+                    <button type="button" class="gn-chip ${isSet ? 'is-active' : ''}" data-gn-pick-audio="${slot}">选择</button>
+                    <button type="button" class="gn-chip" data-gn-test-audio="${slot}" title="试听${label}">▶</button>
+                    ${isSet ? `<button type="button" class="gn-del-btn" data-gn-reset-audio="${slot}" title="恢复默认${label}">×</button>` : ''}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+          <div style="font-size:9.5px;opacity:.6;margin-top:4px;">点下/松开音在「自定义」声音包生效；完成/审核音设置后全局生效</div>
         </div>
 
         <div class="gn-set-row">
@@ -3172,6 +3336,14 @@
               ['top-left', '左上角']
             ].map(([k, lbl]) => `<button type="button" class="gn-chip ${curCorner === k ? 'is-active' : ''}" data-gn-corner="${k}">${lbl}</button>`).join('')}
           </div>
+          <div class="gn-set-label" style="margin-top:8px;">
+            <span>↔️ 避让右侧滚动条</span>
+            <button type="button" class="gn-chip ${hud.prefs.avoidScrollbar ? 'is-active' : ''}" data-gn-pet="toggle-avoid-scrollbar">${hud.prefs.avoidScrollbar ? '已开启' : '已关闭'}</button>
+          </div>
+          ${hud.prefs.avoidScrollbar ? `
+            <div class="gn-set-label" style="margin-top:4px;"><span style="font-size:10.5px;opacity:.8;">右侧留白距离</span><span class="gn-mono" data-gn-val="scrollbarMargin">${curScrollbarMargin}px</span></div>
+            <input type="range" class="gn-range" min="6" max="48" step="2" value="${curScrollbarMargin}" data-gn-range="scrollbarMargin" />
+          ` : ''}
         </div>
       `;
     }
@@ -3777,16 +3949,21 @@
         const cx = r.left + sz / 2;
         const cy = r.top + sz / 2;
 
+        const rightInset = getRightEdgeInset();
         let targetL = r.left;
         let targetT = r.top;
         if (cx < vw * 0.25) targetL = 0;
-        else if (cx > vw * 0.75) targetL = vw - sz;
+        else if (cx > vw * 0.75) targetL = Math.max(0, vw - sz - rightInset);
 
         if (cy < vh * 0.25) targetT = 36;
         else if (cy > vh * 0.75) targetT = vh - sz;
 
         const finalPos = setPetLeftTop(targetL, targetT) || { left: targetL, top: targetT };
         const newAnchor = computeAnchorFromRect(finalPos.left, finalPos.top, sz);
+        if (cx > vw * 0.75) {
+          newAnchor.hAnchor = 'right';
+          newAnchor.hDist = 0;
+        }
         savePrefsPatch({ anchor: newAnchor });
       }
 
@@ -3870,21 +4047,37 @@
           } else if (act === 'test-sound') {
             if (!hud.prefs.soundEnabled) savePrefsPatch({ soundEnabled: true });
             warmActiveSounds();
-            playPokeReleaseSound(false);
-          } else if (act === 'pick-audio') {
-            ipcRenderer.invoke('neko-hud:pick-audio').then((res) => {
+            if ((hud.prefs.soundSet || 'boing') === 'custom') {
+              const hasPress = Boolean(getCustomSoundAsset('press'));
+              const hasRelease = Boolean(getCustomSoundAsset('release'));
+              if (hasPress && hasRelease) {
+                playPressSound();
+                playPokeReleaseSound(false);
+              } else if (hasPress) {
+                playPressSound();
+              } else {
+                playPokeReleaseSound(false);
+              }
+            } else {
+              playPokeReleaseSound(false);
+            }
+          } else if (act === 'reset-audio-all') {
+            ipcRenderer.invoke('neko-hud:reset-audio', '').then((res) => {
               if (res && res.ok) {
                 if (res.prefs) hud.prefs = { ...hud.prefs, ...res.prefs };
-                if (res.customAudio) {
-                  hud.customAudio = res.customAudio;
-                  delete decodedAudio.custom;
-                  delete decodingAudio.custom;
-                  warmActiveSounds();
-                  playPokeReleaseSound(false);
+                if (res.customSounds) hud.customSounds = res.customSounds;
+                hud.customAudio = res.customAudio || null;
+                for (const k of ['custom', 'custom_press', 'custom_release', 'custom_complete', 'custom_review']) {
+                  delete decodedAudio[k];
+                  delete decodingAudio[k];
                 }
                 renderSettingsPanel();
               }
             }).catch(() => {});
+          } else if (act === 'toggle-avoid-scrollbar') {
+            savePrefsPatch({ avoidScrollbar: !hud.prefs.avoidScrollbar });
+            applyPetPositionFromAnchor();
+            renderSettingsPanel();
           } else if (act === 'toggle-statsbar') {
             savePrefsPatch({ showStatsBar: hud.prefs.showStatsBar === false });
             mountStatsBarOnly();
@@ -4031,6 +4224,58 @@
           return;
         }
 
+        const pickAudioEl = e.target && e.target.closest ? e.target.closest('[data-gn-pick-audio]') : null;
+        if (pickAudioEl) {
+          e.stopPropagation();
+          const slot = pickAudioEl.getAttribute('data-gn-pick-audio') || 'release';
+          ipcRenderer.invoke('neko-hud:pick-audio', slot).then((res) => {
+            if (res && res.ok) {
+              if (res.prefs) hud.prefs = { ...hud.prefs, ...res.prefs };
+              if (res.customSounds) hud.customSounds = res.customSounds;
+              hud.customAudio = res.customAudio || null;
+              delete decodedAudio[`custom_${slot}`];
+              delete decodingAudio[`custom_${slot}`];
+              if (slot === 'release') {
+                delete decodedAudio.custom;
+                delete decodingAudio.custom;
+              }
+              warmActiveSounds();
+              previewSoundSlot(slot);
+              renderSettingsPanel();
+            }
+          }).catch(() => {});
+          return;
+        }
+
+        const testAudioEl = e.target && e.target.closest ? e.target.closest('[data-gn-test-audio]') : null;
+        if (testAudioEl) {
+          e.stopPropagation();
+          const slot = testAudioEl.getAttribute('data-gn-test-audio') || 'release';
+          previewSoundSlot(slot);
+          return;
+        }
+
+        const resetAudioEl = e.target && e.target.closest ? e.target.closest('[data-gn-reset-audio]') : null;
+        if (resetAudioEl) {
+          e.stopPropagation();
+          const slot = resetAudioEl.getAttribute('data-gn-reset-audio') || 'release';
+          ipcRenderer.invoke('neko-hud:reset-audio', slot).then((res) => {
+            if (res && res.ok) {
+              if (res.prefs) hud.prefs = { ...hud.prefs, ...res.prefs };
+              if (res.customSounds) hud.customSounds = res.customSounds;
+              hud.customAudio = res.customAudio || null;
+              delete decodedAudio[`custom_${slot}`];
+              delete decodingAudio[`custom_${slot}`];
+              if (slot === 'release') {
+                delete decodedAudio.custom;
+                delete decodingAudio.custom;
+              }
+              renderSettingsPanel();
+            }
+          }).catch(() => {});
+          return;
+        }
+
         const setEl = e.target && e.target.closest ? e.target.closest('[data-gn-soundset]') : null;
         if (setEl) {
           e.stopPropagation();
@@ -4106,6 +4351,12 @@
           hud.prefs.volume = Math.round(val) / 100;
           const lbl = root.querySelector('[data-gn-val="volume"]');
           if (lbl) lbl.textContent = `${val}%`;
+        } else if (kind === 'scrollbarMargin') {
+          root.classList.add('is-resizing');
+          hud.prefs.scrollbarMargin = val;
+          const lbl = root.querySelector('[data-gn-val="scrollbarMargin"]');
+          if (lbl) lbl.textContent = `${val}px`;
+          applyPetPositionFromAnchor();
         }
       });
 
@@ -4138,6 +4389,8 @@
           savePrefsPatch({ opacity: Math.round(val) / 100 });
         } else if (kind === 'volume') {
           savePrefsPatch({ volume: Math.round(val) / 100 });
+        } else if (kind === 'scrollbarMargin') {
+          savePrefsPatch({ scrollbarMargin: val });
         }
       });
 
@@ -4667,6 +4920,11 @@
         if (boot && boot.builtinSkins) hud.builtinSkins = boot.builtinSkins;
         if (boot && boot.sounds) hud.soundsB64 = boot.sounds;
         if (boot && boot.customAudio) hud.customAudio = boot.customAudio;
+        if (boot && boot.customSounds) {
+          hud.customSounds = boot.customSounds;
+        } else if (boot && boot.customAudio) {
+          hud.customSounds = { press: null, release: boot.customAudio, complete: null, review: null };
+        }
       } catch {}
 
       const startDom = () => {

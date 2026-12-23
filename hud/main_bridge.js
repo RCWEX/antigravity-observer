@@ -17,6 +17,7 @@
     const SIDECAR_MANIFEST_PATH = path.join(PLUGIN_DIR, 'sidecars', 'neko-cockpit', 'sidecar.json');
     const PROMPT_QUOTA_LOG_PATH = path.join(PLUGIN_DIR, 'prompt_quota_log.json');
     const CUSTOM_ASSETS_DIR = path.join(PLUGIN_DIR, 'assets', 'custom');
+    const CUSTOM_SOUNDS_DIR = path.join(PLUGIN_DIR, 'assets', 'custom_sounds');
     const RUNTIME_PTR_PATH = path.join(PLUGIN_DIR, 'runtime_server.json');
     const DAILY_CACHE_PATH = path.join(PLUGIN_DIR, 'daily_tokens_cache.json');
     const DAEMON_DIR = path.join(os.homedir(), '.gemini', 'antigravity', 'daemon');
@@ -25,6 +26,7 @@
     const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     const SENDER_UUID_RE = /\bsender=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?![/a-z0-9_-])/i;
     const FRAME_KEYS = ['idle', 'eat', 'grin', 'xd', 'wait'];
+    const CUSTOM_SOUND_SLOTS = ['press', 'release', 'complete', 'review'];
     const BUILTIN_SKINS = ['purple', 'heterochromia'];
     const BUNDLED_ASSETS_DIR = (() => {
       try {
@@ -62,6 +64,20 @@
       soundSet: 'boing',
       volume: 0.78,
       customAudioPath: '',
+      customSounds: {
+        press: '',
+        release: '',
+        complete: '',
+        review: ''
+      },
+      customSoundNames: {
+        press: '',
+        release: '',
+        complete: '',
+        review: ''
+      },
+      avoidScrollbar: false,
+      scrollbarMargin: 16,
       completionEasterEgg: true,
       completionSound: false,
       turnCostBubble: true,
@@ -155,6 +171,32 @@
       return out;
     }
 
+    function normalizeCustomSounds(raw, legacyPath) {
+      const out = { press: '', release: '', complete: '', review: '' };
+      if (raw && typeof raw === 'object') {
+        for (const k of CUSTOM_SOUND_SLOTS) {
+          out[k] = typeof raw[k] === 'string' ? raw[k].trim() : '';
+        }
+      }
+      if (!out.release && typeof legacyPath === 'string' && legacyPath.trim()) {
+        out.release = legacyPath.trim();
+      }
+      return out;
+    }
+
+    function normalizeCustomSoundNames(raw, sounds) {
+      const out = { press: '', release: '', complete: '', review: '' };
+      for (const k of CUSTOM_SOUND_SLOTS) {
+        if (!sounds || !sounds[k]) {
+          out[k] = '';
+          continue;
+        }
+        const nm = raw && typeof raw === 'object' && typeof raw[k] === 'string' ? raw[k].trim().slice(0, 120) : '';
+        out[k] = nm;
+      }
+      return out;
+    }
+
     function normalizePrefs(raw) {
       const rawVer = raw && typeof raw === 'object' ? raw.prefsVersion : 2;
       const merged = { ...DEFAULT_PREFS, ...(raw && typeof raw === 'object' ? raw : {}) };
@@ -189,6 +231,14 @@
       const vol = Number(merged.volume);
       merged.volume = Number.isFinite(vol) ? Math.max(0, Math.min(1, Math.round(vol * 100) / 100)) : DEFAULT_PREFS.volume;
       merged.customAudioPath = typeof merged.customAudioPath === 'string' ? merged.customAudioPath.trim() : '';
+      merged.customSounds = normalizeCustomSounds(merged.customSounds, merged.customAudioPath);
+      merged.customSoundNames = normalizeCustomSoundNames(merged.customSoundNames, merged.customSounds);
+      merged.customAudioPath = merged.customSounds.release || '';
+      merged.avoidScrollbar = Boolean(merged.avoidScrollbar);
+      const sm = Number(merged.scrollbarMargin);
+      merged.scrollbarMargin = Number.isFinite(sm)
+        ? Math.max(6, Math.min(48, Math.round(sm)))
+        : DEFAULT_PREFS.scrollbarMargin;
       merged.completionEasterEgg = merged.completionEasterEgg !== false;
       merged.completionSound = Boolean(merged.completionSound);
       merged.turnCostBubble = merged.turnCostBubble !== false;
@@ -419,22 +469,27 @@
         }
       }
 
-      let customAudio = null;
-      if (prefs && prefs.customAudioPath) {
-        const ext = path.extname(prefs.customAudioPath).toLowerCase();
+      const customSounds = { press: null, release: null, complete: null, review: null };
+      for (const slot of CUSTOM_SOUND_SLOTS) {
+        const fp = prefs && prefs.customSounds && prefs.customSounds[slot]
+          ? prefs.customSounds[slot]
+          : (slot === 'release' && prefs ? prefs.customAudioPath : '');
+        if (!fp) continue;
+        const ext = path.extname(fp).toLowerCase();
         const mime = AUDIO_MIME_MAP[ext] || '';
-        const b64 = mime ? readBase64Asset(prefs.customAudioPath, 8 * 1024 * 1024) : '';
+        const b64 = mime ? readBase64Asset(fp, 8 * 1024 * 1024) : '';
         if (b64) {
-          customAudio = {
-            path: prefs.customAudioPath,
-            name: path.basename(prefs.customAudioPath),
+          customSounds[slot] = {
+            path: fp,
+            name: (prefs && prefs.customSoundNames && prefs.customSoundNames[slot]) || path.basename(fp),
             mime,
             b64
           };
         }
       }
+      const customAudio = customSounds.release || customSounds.press || null;
 
-      return { frames, defaultFrames, builtinSkins, sounds, customAudio };
+      return { frames, defaultFrames, builtinSkins, sounds, customAudio, customSounds };
     }
 
     function isPidAlive(pid) {
@@ -1580,6 +1635,7 @@
         builtinSkins: assets.builtinSkins,
         sounds: assets.sounds,
         customAudio: assets.customAudio,
+        customSounds: assets.customSounds,
         sidecarInfo: findSidecarServerInfo()
       };
     });
@@ -1621,14 +1677,21 @@
       }
     });
 
-    ipcMain.handle('neko-hud:pick-audio', async (event) => {
+    ipcMain.handle('neko-hud:pick-audio', async (event, slot) => {
       try {
+        const key = CUSTOM_SOUND_SLOTS.includes(slot) ? slot : 'release';
         const dialog = electron && electron.dialog;
         const BrowserWindow = electron && electron.BrowserWindow;
         if (!dialog) return { ok: false, error: 'Dialog unavailable' };
         const win = (BrowserWindow && event && event.sender) ? BrowserWindow.fromWebContents(event.sender) : null;
+        const labelMap = {
+          press: '点下音效',
+          release: '松开音效',
+          complete: '完成提示音',
+          review: '审核提醒音'
+        };
         const res = await dialog.showOpenDialog(win || undefined, {
-          title: '选择 Gemini 猫娘戳一戳音效文件',
+          title: `选择自定义${labelMap[key] || '音效'}文件`,
           filters: [
             { name: '音频文件', extensions: ['wav', 'mp3', 'ogg', 'm4a', 'aac', 'flac', 'webm'] }
           ],
@@ -1637,25 +1700,93 @@
         if (!res || res.canceled || !Array.isArray(res.filePaths) || res.filePaths.length === 0) {
           return { ok: false, canceled: true };
         }
-        const filePath = res.filePaths[0];
-        const ext = path.extname(filePath).toLowerCase();
+        const srcPath = res.filePaths[0];
+        const ext = path.extname(srcPath).toLowerCase();
         const mime = AUDIO_MIME_MAP[ext];
         if (!mime) return { ok: false, error: '不支持的音频格式' };
-        const b64 = readBase64Asset(filePath, 8 * 1024 * 1024);
-        if (!b64) return { ok: false, error: '音频文件为空或超过 8MB 限制' };
-        const prefs = savePrefs({ customAudioPath: filePath, soundSet: 'custom', soundEnabled: true });
+        const st = fs.statSync(srcPath);
+        if (!st.isFile() || st.size <= 0 || st.size > 8 * 1024 * 1024) {
+          return { ok: false, error: '音频文件为空或超过 8MB 限制' };
+        }
+        fs.mkdirSync(CUSTOM_SOUNDS_DIR, { recursive: true });
+        for (const existingExt of Object.keys(AUDIO_MIME_MAP)) {
+          const oldFile = path.join(CUSTOM_SOUNDS_DIR, `${key}${existingExt}`);
+          if (fs.existsSync(oldFile)) {
+            try { fs.rmSync(oldFile, { force: true }); } catch {}
+          }
+        }
+        const destPath = path.join(CUSTOM_SOUNDS_DIR, `${key}${ext}`);
+        fs.copyFileSync(srcPath, destPath);
+        const b64 = readBase64Asset(destPath, 8 * 1024 * 1024);
+        if (!b64) return { ok: false, error: '读取自定义音频失败' };
+
+        const current = loadPrefs();
+        const nextCustomSounds = { ...(current.customSounds || {}), [key]: destPath };
+        const nextCustomSoundNames = { ...(current.customSoundNames || {}), [key]: path.basename(srcPath) };
+        const patch = {
+          customSounds: nextCustomSounds,
+          customSoundNames: nextCustomSoundNames,
+          soundEnabled: true
+        };
+        if (key === 'press' || key === 'release') {
+          patch.soundSet = 'custom';
+        }
+        if (key === 'release') {
+          patch.customAudioPath = destPath;
+        }
+        if (key === 'complete') {
+          patch.completionSound = true;
+        }
+        if (key === 'review') {
+          patch.reviewAlertEnabled = true;
+          patch.reviewAlertSound = true;
+        }
+        const prefs = savePrefs(patch);
+        const assets = loadBootAssets(prefs);
         return {
           ok: true,
+          slot: key,
           prefs,
-          customAudio: {
-            path: filePath,
-            name: path.basename(filePath),
-            mime,
-            b64
-          }
+          customSound: assets.customSounds[key],
+          customSounds: assets.customSounds,
+          customAudio: assets.customAudio
         };
       } catch (err) {
         return { ok: false, error: err.message || '打开文件选择器失败' };
+      }
+    });
+
+    ipcMain.handle('neko-hud:reset-audio', async (_event, slot) => {
+      try {
+        const current = loadPrefs();
+        const nextCustomSounds = { ...(current.customSounds || {}) };
+        const nextCustomSoundNames = { ...(current.customSoundNames || {}) };
+        const targets = (slot && CUSTOM_SOUND_SLOTS.includes(slot)) ? [slot] : CUSTOM_SOUND_SLOTS;
+        for (const k of targets) {
+          if (nextCustomSounds[k] && nextCustomSounds[k].startsWith(CUSTOM_SOUNDS_DIR)) {
+            try { fs.rmSync(nextCustomSounds[k], { force: true }); } catch {}
+          }
+          nextCustomSounds[k] = '';
+          nextCustomSoundNames[k] = '';
+        }
+        const patch = {
+          customSounds: nextCustomSounds,
+          customSoundNames: nextCustomSoundNames
+        };
+        if (targets.includes('release')) {
+          patch.customAudioPath = '';
+        }
+        const prefs = savePrefs(patch);
+        const assets = loadBootAssets(prefs);
+        return {
+          ok: true,
+          slot: slot || '',
+          prefs,
+          customSounds: assets.customSounds,
+          customAudio: assets.customAudio
+        };
+      } catch (err) {
+        return { ok: false, error: err.message || '恢复默认音效失败' };
       }
     });
 
