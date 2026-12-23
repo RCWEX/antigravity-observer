@@ -1677,20 +1677,39 @@
       }
     });
 
+    async function showOpenDialogSafe(event, options) {
+      const dialog = electron && electron.dialog;
+      if (!dialog || typeof dialog.showOpenDialog !== 'function') {
+        throw new Error('Dialog unavailable');
+      }
+      const BrowserWindow = electron && electron.BrowserWindow;
+      let win = null;
+      try {
+        if (BrowserWindow && typeof BrowserWindow.fromWebContents === 'function' && event && event.sender) {
+          win = BrowserWindow.fromWebContents(event.sender) || null;
+        }
+        if (!win && BrowserWindow && typeof BrowserWindow.getFocusedWindow === 'function') {
+          win = BrowserWindow.getFocusedWindow() || null;
+        }
+        if (win && typeof win.isDestroyed === 'function' && win.isDestroyed()) {
+          win = null;
+        }
+      } catch {
+        win = null;
+      }
+      return win ? dialog.showOpenDialog(win, options) : dialog.showOpenDialog(options);
+    }
+
     ipcMain.handle('neko-hud:pick-audio', async (event, slot) => {
       try {
         const key = CUSTOM_SOUND_SLOTS.includes(slot) ? slot : 'release';
-        const dialog = electron && electron.dialog;
-        const BrowserWindow = electron && electron.BrowserWindow;
-        if (!dialog) return { ok: false, error: 'Dialog unavailable' };
-        const win = (BrowserWindow && event && event.sender) ? BrowserWindow.fromWebContents(event.sender) : null;
         const labelMap = {
           press: '点下音效',
           release: '松开音效',
           complete: '完成提示音',
           review: '审核提醒音'
         };
-        const res = await dialog.showOpenDialog(win || undefined, {
+        const res = await showOpenDialogSafe(event, {
           title: `选择自定义${labelMap[key] || '音效'}文件`,
           filters: [
             { name: '音频文件', extensions: ['wav', 'mp3', 'ogg', 'm4a', 'aac', 'flac', 'webm'] }
@@ -1793,12 +1812,8 @@
     ipcMain.handle('neko-hud:pick-frame', async (event, frameKey) => {
       try {
         const key = FRAME_KEYS.includes(frameKey) ? frameKey : 'idle';
-        const dialog = electron && electron.dialog;
-        const BrowserWindow = electron && electron.BrowserWindow;
-        if (!dialog) return { ok: false, error: 'Dialog unavailable' };
-        const win = (BrowserWindow && event && event.sender) ? BrowserWindow.fromWebContents(event.sender) : null;
         const labelMap = { idle: '主形象', eat: '思考(吃大米)差分', xd: '戳一下(><)差分', grin: '彩蛋(呲牙笑)差分', wait: '确认/审查差分' };
-        const res = await dialog.showOpenDialog(win || undefined, {
+        const res = await showOpenDialogSafe(event, {
           title: `选择自定义${labelMap[key] || '形象'}图片 (支持 PNG/WebP/JPG/GIF)`,
           filters: [
             { name: '图片文件', extensions: ['png', 'webp', 'jpg', 'jpeg', 'gif'] }

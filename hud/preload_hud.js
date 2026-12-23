@@ -1257,6 +1257,8 @@
       currentDialogue: '',
       lastDialogueText: '',
       panelMode: '', // '' | 'card' (Image 4) | 'settings' | 'daily'
+      settingsNotice: '',
+      settingsNoticeTimer: null,
       lastCardHeight: 0,
       dailyPanelData: null,
       dailyPanelLoading: false,
@@ -3127,6 +3129,7 @@
           </div>
           <button type="button" class="gn-chip" data-gn-pet="close-panel" title="关闭">×</button>
         </div>
+        ${hud.settingsNotice ? `<div style="margin:6px 0 2px;padding:5px 8px;border-radius:6px;background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.38);color:#f59e0b;font-size:10.5px;line-height:1.35;">${esc(hud.settingsNotice)}</div>` : ''}
 
         <div class="gn-set-row" style="border-top:0;padding-top:4px;">
           <div class="gn-set-label"><span>📏 挂件大小</span><span class="gn-mono" data-gn-val="size">${curSize}px</span></div>
@@ -3346,6 +3349,22 @@
           ` : ''}
         </div>
       `;
+    }
+
+    function showSettingsNotice(msg) {
+      if (hud.settingsNoticeTimer) {
+        clearTimeout(hud.settingsNoticeTimer);
+        hud.settingsNoticeTimer = null;
+      }
+      hud.settingsNotice = String(msg || '').slice(0, 140);
+      if (hud.panelMode === 'settings') renderSettingsPanel();
+      if (hud.settingsNotice) {
+        hud.settingsNoticeTimer = setTimeout(() => {
+          hud.settingsNoticeTimer = null;
+          hud.settingsNotice = '';
+          if (hud.panelMode === 'settings') renderSettingsPanel();
+        }, 4500);
+      }
     }
 
     function applyBuiltinSkinFrames(skinId) {
@@ -4194,8 +4213,12 @@
                 updatePetFrameSrcs();
               }
               renderSettingsPanel();
+            } else if (res && !res.canceled) {
+              showSettingsNotice(res.error || '打开图片选择器失败');
             }
-          }).catch(() => {});
+          }).catch((err) => {
+            showSettingsNotice((err && err.message) || '打开图片选择器失败');
+          });
           return;
         }
 
@@ -4242,8 +4265,12 @@
               warmActiveSounds();
               previewSoundSlot(slot);
               renderSettingsPanel();
+            } else if (res && !res.canceled) {
+              showSettingsNotice(res.error || '打开音频选择器失败');
             }
-          }).catch(() => {});
+          }).catch((err) => {
+            showSettingsNotice((err && err.message) || '打开音频选择器失败');
+          });
           return;
         }
 
