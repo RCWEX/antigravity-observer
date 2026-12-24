@@ -433,7 +433,7 @@
   display: block;
   overflow: visible;
   pointer-events: none;
-  filter: drop-shadow(0 8px 20px rgba(15, 23, 42, 0.22));
+  filter: drop-shadow(0 10px 22px rgba(24, 34, 78, 0.24)) drop-shadow(0 2px 6px rgba(99, 102, 241, 0.14));
   transition: transform 0.25s ease;
 }
 #${IDS.petRoot}.is-left .gn-thought-svg {
@@ -448,9 +448,9 @@
 #${IDS.petRoot} .gn-thought-hit {
   position: absolute;
   left: 8%;
-  top: 5%;
+  top: 4.8%;
   width: 84%;
-  height: 65%;
+  height: 65.6%;
   border-radius: 999px;
   pointer-events: none;
   cursor: pointer;
@@ -459,7 +459,7 @@
   align-items: center;
   justify-content: center;
   text-align: center;
-  padding: calc(14px * var(--gn-bubble-scale, 1)) calc(12px * var(--gn-bubble-scale, 1)) calc(2px * var(--gn-bubble-scale, 1));
+  padding: calc(7px * var(--gn-bubble-scale, 1)) calc(14px * var(--gn-bubble-scale, 1));
   overflow: hidden;
   transition: opacity 0.12s ease;
 }
@@ -467,7 +467,7 @@
   pointer-events: auto;
 }
 #${IDS.petRoot}.is-top .gn-thought-hit {
-  top: 30%;
+  top: 29.6%;
 }
 #${IDS.petRoot} .gn-thought-hit.is-fading {
   opacity: 0;
@@ -505,8 +505,104 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-#${IDS.petRoot}.is-review-alert .gn-thought-svg ellipse {
-  stroke: #d97706;
+.gn-th-quota-card {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(3.5px * var(--gn-bubble-scale, 1));
+}
+.gn-th-q-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(3px * var(--gn-bubble-scale, 1));
+  font-size: calc(10px * var(--gn-bubble-scale, 1) * var(--gn-bubble-font-scale, 1));
+  font-weight: 700;
+  color: #526096;
+  letter-spacing: 0.04em;
+  line-height: 1.1;
+}
+.gn-th-q-star {
+  color: #7c3aed;
+  font-size: calc(9.5px * var(--gn-bubble-scale, 1) * var(--gn-bubble-font-scale, 1));
+  line-height: 1;
+}
+.gn-th-q-hero {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: calc(2px * var(--gn-bubble-scale, 1));
+  line-height: 1;
+  margin: calc(0.5px * var(--gn-bubble-scale, 1)) 0;
+}
+.gn-th-q-prefix {
+  font-size: calc(13px * var(--gn-bubble-scale, 1) * var(--gn-bubble-font-scale, 1));
+  font-weight: 800;
+  opacity: 0.85;
+  letter-spacing: 0.02em;
+}
+.gn-th-q-num {
+  font-size: calc(27px * var(--gn-bubble-scale, 1) * var(--gn-bubble-font-scale, 1));
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  background-image: var(--gn-hero-grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 2px 6px var(--gn-hero-glow));
+}
+.gn-th-q-unit {
+  font-size: calc(14px * var(--gn-bubble-scale, 1) * var(--gn-bubble-font-scale, 1));
+  font-weight: 800;
+  opacity: 0.9;
+}
+.gn-th-q-bar {
+  width: 58%;
+  height: calc(3.5px * var(--gn-bubble-scale, 1));
+  border-radius: 999px;
+  background: rgba(99, 102, 241, 0.12);
+  overflow: hidden;
+  margin: calc(1px * var(--gn-bubble-scale, 1)) 0 calc(2px * var(--gn-bubble-scale, 1));
+}
+.gn-th-q-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.gn-th-q-week {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(4.5px * var(--gn-bubble-scale, 1));
+  padding: calc(2.5px * var(--gn-bubble-scale, 1)) calc(9px * var(--gn-bubble-scale, 1));
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.08), rgba(168, 85, 247, 0.06));
+  border: 1px solid rgba(99, 102, 241, 0.16);
+  font-size: calc(10.5px * var(--gn-bubble-scale, 1) * var(--gn-bubble-font-scale, 1));
+  font-weight: 700;
+  color: #475569;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.gn-th-q-dot {
+  width: calc(5.5px * var(--gn-bubble-scale, 1));
+  height: calc(5.5px * var(--gn-bubble-scale, 1));
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.gn-th-q-week-val {
+  font-weight: 900;
+  color: #1e293b;
+}
+#${IDS.petRoot}.is-review-alert .gn-thought-svg .gn-th-outline {
+  stroke: #d97706 !important;
+}
+#${IDS.petRoot}.is-review-alert .gn-thought-svg .gn-th-sparkle {
+  fill: #f59e0b;
+  opacity: 0.55;
 }
 .gn-th-proj {
   font-size: calc(14px * var(--gn-bubble-scale, 1) * var(--gn-bubble-font-scale, 1));
@@ -1437,6 +1533,7 @@
         customAudioPath: '',
         customSounds: { press: '', release: '', complete: '', review: '' },
         customSoundNames: { press: '', release: '', complete: '', review: '' },
+        avoidSidePane: true,
         avoidScrollbar: false,
         scrollbarMargin: 16,
         completionEasterEgg: true,
@@ -1501,7 +1598,16 @@
       alertedReviewKeys: new Set(),
       dismissedReviewKeys: new Set(),
       reviewClearGrace: new Map(),
-      curPose: 'idle'
+      curPose: 'idle',
+      nativeSidePane: { active: false, left: 0, rightInset: 0, top: 0, bottom: 0, ts: 0 },
+      lastSidePaneInset: 0,
+      sidePaneResizeTimer: null,
+      sidePaneIpcTimer: null,
+      sidePaneLastIpcAt: 0,
+      chatPaneResizeObs: null,
+      chatPaneObservedEl: null,
+      overlayActiveSent: false,
+      isDraggingPet: false
     };
 
     // ---- Web Audio Engine (Pre-decoded IPC buffers + IME guard + Idle Suspend) ----
@@ -1999,13 +2105,160 @@
       };
     }
 
-    function getRightEdgeInset() {
+    function syncNativeOverlayState() {
+      const active = Boolean(hud.modalOpen || hud.dailyModalOpen || hud.isDraggingPet);
+      if (active === hud.overlayActiveSent) return;
+      hud.overlayActiveSent = active;
+      try {
+        ipcRenderer.invoke('neko-hud:set-overlay-active', active).catch(() => {});
+      } catch {}
+    }
+
+    function getScrollbarInset() {
       if (!hud.prefs.avoidScrollbar) return 0;
       const v = Number(hud.prefs.scrollbarMargin);
       return Number.isFinite(v) ? Math.max(6, Math.min(48, Math.round(v))) : 16;
     }
 
-    function anchorToLeftTop(anchor, size) {
+    function isSidePaneCandidateRect(r, vw, vh) {
+      return Boolean(
+        r &&
+        r.width >= 160 &&
+        r.height >= Math.max(180, vh * 0.35) &&
+        r.left >= 120 &&
+        r.right >= vw - 56 &&
+        r.width <= vw - 140
+      );
+    }
+
+    function expandToOuterRightPaneLeft(el, baseRect, vw, inputBox) {
+      let bestLeft = baseRect.left;
+      let cur = el && el.parentElement;
+      for (let i = 0; i < 6 && cur && cur !== document.body && cur !== document.documentElement; i++) {
+        if (inputBox && typeof cur.contains === 'function' && cur.contains(inputBox)) break;
+        const pr = cur.getBoundingClientRect();
+        if (!pr || pr.width > vw * 0.88 || pr.left < 100 || (baseRect.left - pr.left) > 36) break;
+        if (pr.right >= vw - 48 && pr.left < bestLeft) bestLeft = pr.left;
+        cur = cur.parentElement;
+      }
+      return bestLeft;
+    }
+
+    function isSidePaneElVisible(el) {
+      try {
+        if (!el || !el.isConnected) return false;
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) return false;
+        const cs = getComputedStyle(el);
+        return cs.display !== 'none' && cs.visibility !== 'hidden' && cs.opacity !== '0';
+      } catch {
+        return false;
+      }
+    }
+
+    function isOwnHudNode(el) {
+      if (!el || typeof el.closest !== 'function') return false;
+      return Boolean(
+        el.closest('#' + IDS.petRoot) ||
+        el.closest('#' + IDS.modal) ||
+        el.closest('#' + IDS.dailyModal) ||
+        el.closest('#' + IDS.stats)
+      );
+    }
+
+    function detectRightSidePane(vw, vh) {
+      if (hud.prefs.avoidSidePane === false) {
+        return { active: false, left: vw, inset: 0 };
+      }
+      let bestLeft = Infinity;
+      const inputBox = (() => {
+        try { return document.querySelector('[data-testid="agent-input-box"]'); } catch { return null; }
+      })();
+
+      // Signal 1: explicit browser-hole / sidecar / webview / side-pane elements
+      try {
+        const els = document.querySelectorAll(
+          '[data-browser-hole]:not([data-browser-hole="false"]), ' +
+          '[data-testid="sidecar-iframe-slot"][data-visible="true"], ' +
+          '[data-testid="sidecar-iframe-slot"], ' +
+          'webview, ' +
+          'iframe[src^="sidecar://"], ' +
+          '[data-testid*="aux-pane" i], ' +
+          '[data-testid*="side-pane" i], ' +
+          '[data-testid*="right-pane" i], ' +
+          '[data-testid*="browser-pane" i]'
+        );
+        for (const el of els) {
+          if (!el || isOwnHudNode(el)) continue;
+          if (el.getAttribute && (el.getAttribute('data-visible') === 'false' || el.getAttribute('aria-hidden') === 'true')) continue;
+          if (!isSidePaneElVisible(el)) continue;
+          const r = el.getBoundingClientRect();
+          if (isSidePaneCandidateRect(r, vw, vh)) {
+            const outerLeft = expandToOuterRightPaneLeft(el, r, vw, inputBox);
+            if (outerLeft < bestLeft) bestLeft = outerLeft;
+          }
+        }
+      } catch {}
+
+      // Signal 2: universal split-pane geometry anchored on agent-input-box's right-hand sibling
+      try {
+        if (inputBox) {
+          let child = inputBox;
+          for (let i = 0; i < 16 && child && child.parentElement && child.parentElement !== document.documentElement; i++) {
+            const parent = child.parentElement;
+            const parentRect = parent.getBoundingClientRect();
+            const childRect = child.getBoundingClientRect();
+            if (parentRect && childRect && parentRect.right >= vw - 48 && childRect.right < vw - 160 && childRect.height >= vh * 0.45) {
+              const siblings = parent.children || [];
+              let foundSibling = false;
+              for (let j = 0; j < siblings.length; j++) {
+                const sib = siblings[j];
+                if (!sib || sib === child || isOwnHudNode(sib)) continue;
+                if (sib.getAttribute && (sib.getAttribute('data-visible') === 'false' || sib.getAttribute('aria-hidden') === 'true')) continue;
+                if (!isSidePaneElVisible(sib)) continue;
+                const sibRect = sib.getBoundingClientRect();
+                if (sibRect && sibRect.left >= childRect.right - 12 && isSidePaneCandidateRect(sibRect, vw, vh)) {
+                  const paneEdge = childRect.right <= sibRect.left ? childRect.right : sibRect.left;
+                  if (paneEdge < bestLeft) bestLeft = paneEdge;
+                  foundSibling = true;
+                }
+              }
+              if (foundSibling) break;
+            }
+            if (parent === document.body) break;
+            child = parent;
+          }
+        }
+      } catch {}
+
+      // Signal 3: authoritative native Electron WebContentsView bounds from main process
+      try {
+        const ns = hud.nativeSidePane;
+        if (ns && ns.active && Number.isFinite(Number(ns.left)) && Number(ns.left) >= 120 && Number(ns.left) < vw - 140) {
+          const nativeOuterLeft = Math.max(120, Number(ns.left) - 8);
+          if (nativeOuterLeft < bestLeft) bestLeft = nativeOuterLeft;
+        }
+      } catch {}
+
+      if (Number.isFinite(bestLeft) && bestLeft < vw - 140) {
+        return { active: true, left: Math.round(bestLeft), inset: Math.max(0, Math.round(vw - bestLeft)) };
+      }
+      return { active: false, left: vw, inset: 0 };
+    }
+
+    function getRightEdgeInset(vwArg, vhArg, sizeArg, sideInfoArg) {
+      const vw = Math.max(200, vwArg || window.innerWidth || 1280);
+      const vh = Math.max(200, vhArg || window.innerHeight || 800);
+      const sz = sizeArg || hud.prefs.size || 112;
+      const side = sideInfoArg || detectRightSidePane(vw, vh);
+      const scroll = getScrollbarInset();
+      if (side.active) {
+        return Math.min(side.inset + (scroll > 0 ? scroll : 4), Math.max(0, vw - sz));
+      }
+      return scroll;
+    }
+
+    function anchorToLeftTop(anchor, size, sideInfoArg) {
       const vw = Math.max(200, window.innerWidth || 1280);
       const vh = Math.max(200, window.innerHeight || 800);
       const a = anchor || { v: 2, hAnchor: 'right', hDist: 0, vAnchor: 'bottom', vDist: 0 };
@@ -2019,38 +2272,51 @@
           top: a.vAnchor === 'top' ? vDist : Math.max(0, vh - size - vDist)
         };
       }
-      const effHDist = Math.min(Math.max(hDist, getRightEdgeInset()), maxLeft);
+      const effHDist = Math.min(Math.max(hDist, getRightEdgeInset(vw, vh, size, sideInfoArg)), maxLeft);
       return {
         left: Math.max(0, vw - size - effHDist),
         top: a.vAnchor === 'top' ? vDist : Math.max(0, vh - size - vDist)
       };
     }
 
-    function updateOrientationClasses(left, top, size) {
+    function updateOrientationClasses(left, top, size, sideInfoArg) {
       const root = document.getElementById(IDS.petRoot);
       if (!root) return;
       const vw = Math.max(200, window.innerWidth || 1280);
       const vh = Math.max(200, window.innerHeight || 800);
+      const sideInfo = sideInfoArg || detectRightSidePane(vw, vh);
       const cx = left + size / 2;
       const cy = top + size / 2;
-      root.classList.toggle('is-left', cx < vw * 0.5);
+      const isDragging = root.classList.contains('is-dragging');
+      let isLeft;
+      if (!isDragging && sideInfo && sideInfo.active && hud.prefs.anchor && hud.prefs.anchor.hAnchor === 'right' && (left + size) >= 240) {
+        isLeft = false;
+      } else {
+        const effVw = (sideInfo && sideInfo.active) ? Math.max(size + 40, sideInfo.left) : vw;
+        isLeft = cx < effVw * 0.5;
+      }
+      root.classList.toggle('is-left', isLeft);
       root.classList.toggle('is-top', cy < vh * 0.42);
     }
 
-    function setPetLeftTop(left, top) {
+    function setPetLeftTop(left, top, opts) {
       const root = document.getElementById(IDS.petRoot);
       if (!root) return;
       const sz = hud.prefs.size || 112;
       const vw = Math.max(200, window.innerWidth || 1280);
       const vh = Math.max(200, window.innerHeight || 800);
-      const maxLeft = Math.max(0, vw - sz - getRightEdgeInset());
+      const sideInfo = detectRightSidePane(vw, vh);
+      const allowOver = Boolean(opts && opts.allowOverSidePane);
+      const maxLeft = allowOver
+        ? Math.max(0, vw - sz)
+        : Math.max(0, vw - sz - getRightEdgeInset(vw, vh, sz, sideInfo));
       const clampedL = Math.min(Math.max(0, Math.round(left)), maxLeft);
       const clampedT = Math.min(Math.max(0, Math.round(top)), Math.max(0, vh - sz));
       root.style.left = `${clampedL}px`;
       root.style.top = `${clampedT}px`;
       root.style.right = 'auto';
       root.style.bottom = 'auto';
-      updateOrientationClasses(clampedL, clampedT, sz);
+      updateOrientationClasses(clampedL, clampedT, sz, sideInfo);
       return { left: clampedL, top: clampedT };
     }
 
@@ -2064,7 +2330,11 @@
       root.style.setProperty('--gn-bubble-scale', String(bs));
       root.style.setProperty('--gn-bubble-font-scale', String(bfs));
       root.style.opacity = String(Math.max(0.35, Math.min(1, Number(hud.prefs.opacity) ?? 1)));
-      const pos = anchorToLeftTop(hud.prefs.anchor, sz);
+      const vw = Math.max(200, window.innerWidth || 1280);
+      const vh = Math.max(200, window.innerHeight || 800);
+      const sideInfo = detectRightSidePane(vw, vh);
+      hud.lastSidePaneInset = sideInfo.inset;
+      const pos = anchorToLeftTop(hud.prefs.anchor, sz, sideInfo);
       setPetLeftTop(pos.left, pos.top);
     }
 
@@ -2629,29 +2899,43 @@
         if (hud.bubbleStage === 1) {
           const grpShort = activeGrp ? String(activeGrp.label || 'Gemini').replace(/\s*models?\s*/gi, '').trim() : 'Gemini';
           if (hud.prefs.bubbleStyle !== 'bars') {
-            const rem5 = fiveH && typeof fiveH.remainingPct === 'number' ? fiveH.remainingPct : null;
-            const remCol = rem5 !== null ? pctColor(rem5, true) : '#3b4b8c';
-            const heroStr = rem5 !== null ? `剩 ${rem5}%` : (conv && conv.contextPct !== null ? `${conv.contextPct}%` : '同步中…');
-            const reset5Compact = fiveH ? fmtResetCompact(fiveH.resetMs || fiveH.resetAtIso || fiveH.resetAtMs) : '';
-            const reset5Label = fiveH ? fmtResetLabel(fiveH.resetMs || fiveH.resetAtIso || fiveH.resetAtMs, '5h') : '';
-            const resetWeekCompact = weekly ? fmtResetCompact(weekly.resetMs || weekly.resetAtIso || weekly.resetAtMs) : '';
-            const weekResetSuffix = (resetWeekCompact && resetWeekCompact !== reset5Compact)
-              ? ` (${resetWeekCompact})`
+            const rem5 = fiveH && typeof fiveH.remainingPct === 'number' ? Math.max(0, Math.min(100, fiveH.remainingPct)) : null;
+            const remWeek = weekly && typeof weekly.remainingPct === 'number' ? Math.max(0, Math.min(100, weekly.remainingPct)) : null;
+            let heroGrad = 'linear-gradient(135deg, #4338ca, #6366f1)';
+            let heroGlow = 'rgba(99, 102, 241, 0.22)';
+            let heroSolid = '#4338ca';
+            if (rem5 !== null) {
+              if (rem5 <= 15) {
+                heroGrad = 'linear-gradient(135deg, #dc2626, #f43f5e)';
+                heroGlow = 'rgba(239, 68, 68, 0.26)';
+                heroSolid = '#dc2626';
+              } else if (rem5 <= 35) {
+                heroGrad = 'linear-gradient(135deg, #d97706, #f59e0b)';
+                heroGlow = 'rgba(245, 158, 11, 0.26)';
+                heroSolid = '#d97706';
+              } else {
+                heroGrad = 'linear-gradient(135deg, #059669, #10b981 55%, #0d9488)';
+                heroGlow = 'rgba(16, 185, 129, 0.25)';
+                heroSolid = '#059669';
+              }
+            }
+            const heroHtml = rem5 !== null
+              ? `<div class="gn-th-q-hero" style="color:${heroSolid};--gn-hero-grad:${heroGrad};--gn-hero-glow:${heroGlow};"><span class="gn-th-q-prefix">剩</span><span class="gn-th-q-num">${esc(rem5)}</span><span class="gn-th-q-unit">%</span></div>`
+              : `<div class="gn-th-q-hero" style="color:${heroSolid};--gn-hero-grad:${heroGrad};--gn-hero-glow:${heroGlow};"><span class="gn-th-q-num" style="font-size:calc(20px * var(--gn-bubble-scale, 1) * var(--gn-bubble-font-scale, 1));">${esc(conv && conv.contextPct !== null ? `${conv.contextPct}%` : '同步中…')}</span></div>`;
+            const barHtml = rem5 !== null
+              ? `<div class="gn-th-q-bar"><div class="gn-th-q-bar-fill" style="width:${rem5}%;background:${heroGrad};"></div></div>`
               : '';
-            const weekStr = weekly && typeof weekly.remainingPct === 'number'
-              ? `周剩 ${weekly.remainingPct}%${weekResetSuffix}`
+            const weekCol = remWeek !== null ? pctColor(remWeek, true) : '#94a3b8';
+            const weekHtml = remWeek !== null
+              ? `<div class="gn-th-q-week"><span class="gn-th-q-dot" style="background:${weekCol};box-shadow:0 0 6px ${weekCol};"></span><span>周剩余</span><span class="gn-th-q-week-val">${esc(remWeek)}%</span></div>`
               : '';
-            const ctxStr = conv
-              ? `上下文 ${conv.contextPct ?? '?'}% (${fmtTok(conv.contextTokens)}/${conv.contextMaxTokens ? fmtTok(conv.contextMaxTokens) : '?'})`
-              : '暂无活跃对话';
-            const tokStr = conv ? `已用 ${fmtTok(conv.totalTokens)} tok` : '';
-            const subLine1 = [reset5Label, weekStr].filter(Boolean).join(' · ');
-            const subLine2 = [ctxStr, tokStr].filter(Boolean).join(' · ');
             return `
-              <div class="gn-th-label">${esc(grpShort)} 5h 额度</div>
-              <div class="gn-th-hero" style="color:${remCol};">${esc(heroStr)}</div>
-              ${subLine1 ? `<div class="gn-th-sub">${esc(subLine1)}</div>` : ''}
-              <div class="gn-th-sub">${esc(subLine2)}</div>
+              <div class="gn-th-quota-card">
+                <div class="gn-th-q-eyebrow"><span class="gn-th-q-star">✦</span><span>${esc(grpShort)} 5h 额度</span></div>
+                ${heroHtml}
+                ${barHtml}
+                ${weekHtml}
+              </div>
             `;
           }
 
@@ -3600,6 +3884,11 @@
             ].map(([k, lbl]) => `<button type="button" class="gn-chip ${curCorner === k ? 'is-active' : ''}" data-gn-corner="${k}">${lbl}</button>`).join('')}
           </div>
           <div class="gn-set-label" style="margin-top:8px;">
+            <span>📐 避让右侧边栏</span>
+            <button type="button" class="gn-chip ${hud.prefs.avoidSidePane !== false ? 'is-active' : ''}" data-gn-pet="toggle-avoid-side-pane">${hud.prefs.avoidSidePane !== false ? '已开启' : '已关闭'}</button>
+          </div>
+          ${hud.prefs.avoidSidePane !== false ? `<div class="gn-set-hint" style="font-size:10px;opacity:.7;margin-top:2px;">打开浏览器/侧边栏时自动左移至对话区边缘，避免互相遮挡</div>` : ''}
+          <div class="gn-set-label" style="margin-top:8px;">
             <span>↔️ 避让右侧滚动条</span>
             <button type="button" class="gn-chip ${hud.prefs.avoidScrollbar ? 'is-active' : ''}" data-gn-pet="toggle-avoid-scrollbar">${hud.prefs.avoidScrollbar ? '已开启' : '已关闭'}</button>
           </div>
@@ -3691,9 +3980,24 @@
         <div class="gn-stage">
           <div class="gn-thought-wrap">
             <svg class="gn-thought-svg" viewBox="0 0 222 152" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-              <ellipse cx="111" cy="57" rx="102" ry="50" fill="#ffffff" fill-opacity="1" stroke="#293978" stroke-width="2" />
-              <ellipse cx="150" cy="116" rx="11" ry="7.5" fill="#ffffff" fill-opacity="1" stroke="#293978" stroke-width="1.6" />
-              <ellipse cx="168" cy="134" rx="7" ry="5" fill="#ffffff" fill-opacity="1" stroke="#293978" stroke-width="1.5" />
+              <defs>
+                <linearGradient id="gn-th-fill" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stop-color="#ffffff" />
+                  <stop offset="68%" stop-color="#fafbff" />
+                  <stop offset="100%" stop-color="#eef2ff" />
+                </linearGradient>
+                <linearGradient id="gn-th-stroke" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#6366f1" />
+                  <stop offset="50%" stop-color="#3730a3" />
+                  <stop offset="100%" stop-color="#4f46e5" />
+                </linearGradient>
+              </defs>
+              <ellipse class="gn-th-outline" cx="111" cy="57" rx="102" ry="50" fill="url(#gn-th-fill)" stroke="url(#gn-th-stroke)" stroke-width="2" />
+              <ellipse cx="111" cy="57" rx="99.5" ry="47.5" fill="none" stroke="rgba(255,255,255,0.92)" stroke-width="1.2" />
+              <path class="gn-th-sparkle" d="M36 28 Q36 33 41 33 Q36 33 36 38 Q36 33 31 33 Q36 33 36 28 Z" fill="#a5b4fc" opacity="0.6" />
+              <path class="gn-th-sparkle" d="M188 73 Q188 77 192 77 Q188 77 188 81 Q188 77 184 77 Q188 77 188 73 Z" fill="#c4b5fd" opacity="0.55" />
+              <ellipse class="gn-th-outline" cx="150" cy="116" rx="11" ry="7.5" fill="url(#gn-th-fill)" stroke="url(#gn-th-stroke)" stroke-width="1.6" />
+              <ellipse class="gn-th-outline" cx="168" cy="134" rx="7" ry="5" fill="url(#gn-th-fill)" stroke="url(#gn-th-stroke)" stroke-width="1.5" />
             </svg>
             <div class="gn-thought-hit"></div>
           </div>
@@ -4201,9 +4505,11 @@
           drag.moved = true;
           avatarBtn.classList.remove('is-pressed');
           root.classList.add('is-dragging');
+          hud.isDraggingPet = true;
+          syncNativeOverlayState();
         }
         if (!drag.moved) return;
-        setPetLeftTop(drag.ox + dx, drag.oy + dy);
+        setPetLeftTop(drag.ox + dx, drag.oy + dy, { allowOverSidePane: true });
       });
 
       function finishDragOrPoke(e, canceled) {
@@ -4212,15 +4518,21 @@
         drag = null;
         avatarBtn.classList.remove('is-pressed');
         root.classList.remove('is-dragging');
+        const wasDragging = Boolean(hud.isDraggingPet);
+        hud.isDraggingPet = false;
+        if (wasDragging) syncNativeOverlayState();
         try { avatarBtn.releasePointerCapture(e.pointerId); } catch {}
-        if (canceled) return;
+        if (canceled) {
+          if (wasDragging) applyPetPositionFromAnchor();
+          return;
+        }
 
         if (!curDrag.moved && Date.now() - curDrag.t < 750) {
           handleCharacterLeftClick(e);
           return;
         }
 
-        // Quarter-region edge snap flush to viewport border (0px on left/right/bottom)
+        // Quarter-region edge snap flush to viewport border (or chat-pane edge when side pane is open)
         const vw = Math.max(200, window.innerWidth || 1280);
         const vh = Math.max(200, window.innerHeight || 800);
         const sz = hud.prefs.size || 112;
@@ -4228,18 +4540,22 @@
         const cx = r.left + sz / 2;
         const cy = r.top + sz / 2;
 
-        const rightInset = getRightEdgeInset();
+        const sideInfo = detectRightSidePane(vw, vh);
+        const effVw = sideInfo.active ? Math.max(200, sideInfo.left) : vw;
+        const rightInset = getRightEdgeInset(vw, vh, sz, sideInfo);
+        const snapRight = cx > effVw * 0.72;
+        const snapLeft = cx < effVw * 0.25;
         let targetL = r.left;
         let targetT = r.top;
-        if (cx < vw * 0.25) targetL = 0;
-        else if (cx > vw * 0.75) targetL = Math.max(0, vw - sz - rightInset);
+        if (snapLeft) targetL = 0;
+        else if (snapRight) targetL = Math.max(0, vw - sz - rightInset);
 
         if (cy < vh * 0.25) targetT = 36;
         else if (cy > vh * 0.75) targetT = vh - sz;
 
         const finalPos = setPetLeftTop(targetL, targetT) || { left: targetL, top: targetT };
         const newAnchor = computeAnchorFromRect(finalPos.left, finalPos.top, sz);
-        if (cx > vw * 0.75) {
+        if (snapRight) {
           newAnchor.hAnchor = 'right';
           newAnchor.hDist = 0;
         }
@@ -4353,6 +4669,10 @@
                 renderSettingsPanel();
               }
             }).catch(() => {});
+          } else if (act === 'toggle-avoid-side-pane') {
+            savePrefsPatch({ avoidSidePane: hud.prefs.avoidSidePane === false });
+            applyPetPositionFromAnchor();
+            renderSettingsPanel();
           } else if (act === 'toggle-avoid-scrollbar') {
             savePrefsPatch({ avoidScrollbar: !hud.prefs.avoidScrollbar });
             applyPetPositionFromAnchor();
@@ -4791,6 +5111,7 @@
       syncActiveConversation();
       hud.modalOpen = true;
       modal.classList.add('is-open');
+      syncNativeOverlayState();
       const activeId = detectActiveConvId();
       hud.modalConvId = activeId;
       hud.modalBreakdown = null;
@@ -4817,6 +5138,7 @@
       hud.modalOpen = false;
       const modal = document.getElementById(IDS.modal);
       if (modal) modal.classList.remove('is-open');
+      syncNativeOverlayState();
     }
 
     function renderObserverModal() {
@@ -5131,6 +5453,7 @@
       if (!modal) return;
       hud.dailyModalOpen = true;
       modal.classList.add('is-open');
+      syncNativeOverlayState();
       renderDailyTokensModal();
       await loadDailyTokensData(true);
     }
@@ -5139,6 +5462,7 @@
       hud.dailyModalOpen = false;
       const modal = document.getElementById(IDS.dailyModal);
       if (modal) modal.classList.remove('is-open');
+      syncNativeOverlayState();
     }
 
     function renderDailyTokensModal() {
@@ -5326,6 +5650,106 @@
           else refreshTelemetry(false);
         });
 
+        let sidePaneIpcInFlight = false;
+        const queryNativeSidePaneBounds = (force) => {
+          if (hud.prefs.avoidSidePane === false) return;
+          const now = Date.now();
+          if (sidePaneIpcInFlight) return;
+          if (!force && (now - (hud.sidePaneLastIpcAt || 0)) < 160) return;
+          sidePaneIpcInFlight = true;
+          hud.sidePaneLastIpcAt = now;
+          try {
+            ipcRenderer.invoke('neko-hud:get-side-pane-bounds').then((res) => {
+              sidePaneIpcInFlight = false;
+              if (!res || typeof res !== 'object') return;
+              const prev = hud.nativeSidePane || {};
+              const nextActive = Boolean(res.active);
+              const nextLeft = Number(res.left) || 0;
+              hud.nativeSidePane = {
+                active: nextActive,
+                left: nextLeft,
+                rightInset: Number(res.rightInset) || 0,
+                top: Number(res.top) || 0,
+                bottom: Number(res.bottom) || 0,
+                ts: Date.now()
+              };
+              if (Boolean(prev.active) !== nextActive || Number(prev.left) !== nextLeft) {
+                syncSidePanePosition(false);
+              }
+            }).catch(() => {
+              sidePaneIpcInFlight = false;
+            });
+          } catch {
+            sidePaneIpcInFlight = false;
+          }
+        };
+
+        const scheduleNativeSidePaneQuery = (delayMs = 160) => {
+          if (hud.sidePaneIpcTimer) return;
+          hud.sidePaneIpcTimer = setTimeout(() => {
+            hud.sidePaneIpcTimer = null;
+            queryNativeSidePaneBounds(false);
+          }, delayMs);
+        };
+
+        const syncSidePanePosition = (isContinuousResize) => {
+          if (hud.isDraggingPet) return;
+          const vw = Math.max(200, window.innerWidth || 1280);
+          const vh = Math.max(200, window.innerHeight || 800);
+          const side = detectRightSidePane(vw, vh);
+          if (side.inset !== hud.lastSidePaneInset) {
+            hud.lastSidePaneInset = side.inset;
+            const petRoot = document.getElementById(IDS.petRoot);
+            if (isContinuousResize && petRoot) {
+              petRoot.classList.add('is-resizing');
+              if (hud.sidePaneResizeTimer) clearTimeout(hud.sidePaneResizeTimer);
+              hud.sidePaneResizeTimer = setTimeout(() => {
+                hud.sidePaneResizeTimer = null;
+                const el = document.getElementById(IDS.petRoot);
+                if (el) el.classList.remove('is-resizing');
+              }, 120);
+            }
+            applyPetPositionFromAnchor();
+          }
+        };
+
+        const ensureChatPaneResizeObserver = () => {
+          if (typeof ResizeObserver !== 'function') return;
+          let target = null;
+          try {
+            const inputBox = document.querySelector('[data-testid="agent-input-box"]');
+            if (inputBox) {
+              const vw = Math.max(200, window.innerWidth || 1280);
+              const vh = Math.max(200, window.innerHeight || 800);
+              let cur = inputBox;
+              for (let i = 0; i < 12 && cur && cur.parentElement && cur.parentElement !== document.body; i++) {
+                const pr = cur.parentElement.getBoundingClientRect();
+                const cr = cur.getBoundingClientRect();
+                if (pr && cr && cr.height >= vh * 0.45 && pr.right >= vw - 48 && cr.right < pr.right - 20) {
+                  target = cur;
+                  break;
+                }
+                cur = cur.parentElement;
+              }
+              if (!target) target = inputBox.parentElement || inputBox;
+            }
+          } catch {}
+          if (!target) target = document.body;
+          if (target === hud.chatPaneObservedEl && hud.chatPaneResizeObs) return;
+          if (hud.chatPaneResizeObs) {
+            try { hud.chatPaneResizeObs.disconnect(); } catch {}
+          }
+          try {
+            const ro = new ResizeObserver(() => {
+              syncSidePanePosition(true);
+              scheduleNativeSidePaneQuery(160);
+            });
+            ro.observe(target);
+            hud.chatPaneResizeObs = ro;
+            hud.chatPaneObservedEl = target;
+          } catch {}
+        };
+
         let rafScheduled = false;
         const obs = new MutationObserver(() => {
           if (rafScheduled) return;
@@ -5337,6 +5761,9 @@
             if (hud.prefs.enabled !== false && !document.getElementById(IDS.petRoot)) {
               mountPetWidget();
             }
+            ensureChatPaneResizeObserver();
+            syncSidePanePosition(false);
+            scheduleNativeSidePaneQuery(160);
             syncReviewAlertState();
             syncThinkingTransition();
             updatePetPoseDom();
@@ -5346,8 +5773,11 @@
           childList: true,
           subtree: true,
           attributes: true,
-          attributeFilter: ['data-cascade-id', 'hidden', 'aria-hidden']
+          attributeFilter: ['data-cascade-id', 'hidden', 'aria-hidden', 'data-browser-hole', 'data-visible']
         });
+
+        ensureChatPaneResizeObserver();
+        queryNativeSidePaneBounds(true);
 
         const scheduleNavSync = () => {
           syncActiveConversation();
@@ -5358,13 +5788,22 @@
 
         window.addEventListener('popstate', scheduleNavSync);
         window.addEventListener('hashchange', scheduleNavSync);
+        window.addEventListener('beforeunload', () => {
+          hud.modalOpen = false;
+          hud.dailyModalOpen = false;
+          hud.isDraggingPet = false;
+          syncNativeOverlayState();
+        });
 
         let resizeTimer = null;
         window.addEventListener('resize', () => {
           if (resizeTimer) clearTimeout(resizeTimer);
           resizeTimer = setTimeout(() => {
             resizeTimer = null;
-            requestAnimationFrame(applyPetPositionFromAnchor);
+            requestAnimationFrame(() => {
+              applyPetPositionFromAnchor();
+              scheduleNativeSidePaneQuery(60);
+            });
           }, 90);
         });
 
@@ -5425,6 +5864,10 @@
           pollTick += 1;
           const switched = syncActiveConversation();
           if (mountStatsBarOnly()) updateStatsBar();
+          syncSidePanePosition(false);
+          if (pollTick % 4 === 0 && hud.prefs.avoidSidePane !== false) {
+            queryNativeSidePaneBounds(false);
+          }
           syncReviewAlertState();
           syncThinkingTransition();
           updatePetPoseDom();

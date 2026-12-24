@@ -78,6 +78,7 @@
         complete: '',
         review: ''
       },
+      avoidSidePane: true,
       avoidScrollbar: false,
       scrollbarMargin: 16,
       completionEasterEgg: true,
@@ -236,6 +237,7 @@
       merged.customSounds = normalizeCustomSounds(merged.customSounds, merged.customAudioPath);
       merged.customSoundNames = normalizeCustomSoundNames(merged.customSoundNames, merged.customSounds);
       merged.customAudioPath = merged.customSounds.release || '';
+      merged.avoidSidePane = merged.avoidSidePane !== false;
       merged.avoidScrollbar = Boolean(merged.avoidScrollbar);
       const sm = Number(merged.scrollbarMargin);
       merged.scrollbarMargin = Number.isFinite(sm)
@@ -1935,6 +1937,223 @@
       }
       return win ? dialog.showOpenDialog(win, options) : dialog.showOpenDialog(options);
     }
+
+    let _cachedWcvMods = null;
+    function getAntigravityWcvModules() {
+      if (_cachedWcvMods) return _cachedWcvMods;
+      let utilsMod = null;
+      let registryMod = null;
+      let zOrderMod = null;
+      try { utilsMod = require('./utils'); } catch {}
+      try { registryMod = require('./wcvBrowserRegistry'); } catch {}
+      try { zOrderMod = require('./wcvZOrderController'); } catch {}
+      _cachedWcvMods = { utils: utilsMod, wcvBrowserRegistry: registryMod, wcvZOrderController: zOrderMod };
+      return _cachedWcvMods;
+    }
+
+    function resolveSenderHubWindow(event) {
+      const mods = getAntigravityWcvModules();
+      const utilsMod = mods && mods.utils;
+      const BrowserWindow = electron && electron.BrowserWindow;
+      let win = null;
+      try {
+        if (utilsMod && typeof utilsMod.resolveHubWindowFromWebContents === 'function' && event && event.sender) {
+          win = utilsMod.resolveHubWindowFromWebContents(event.sender) || null;
+        }
+        if (!win && BrowserWindow && typeof BrowserWindow.fromWebContents === 'function' && event && event.sender) {
+          win = BrowserWindow.fromWebContents(event.sender) || null;
+        }
+        if (!win && utilsMod && typeof utilsMod.getFocusedHubWindow === 'function') {
+          win = utilsMod.getFocusedHubWindow() || null;
+        }
+        if (!win && BrowserWindow && typeof BrowserWindow.getFocusedWindow === 'function') {
+          win = BrowserWindow.getFocusedWindow() || null;
+        }
+        if (win && typeof win.isDestroyed === 'function' && win.isDestroyed()) {
+          win = null;
+        }
+      } catch {
+        win = null;
+      }
+      return win;
+    }
+
+    function normalizeRectDip(raw) {
+      if (!raw || typeof raw !== 'object') return null;
+      const x = Number(raw.x);
+      const y = Number(raw.y);
+      const width = Number(raw.width);
+      const height = Number(raw.height);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(width) || !Number.isFinite(height)) return null;
+      if (width <= 0 || height <= 0) return null;
+      return { x, y, width, height };
+    }
+
+    ipcMain.handle('neko-hud:get-side-pane-bounds', async (event) => {
+      const empty = { active: false, left: 0, rightInset: 0, top: 0, bottom: 0, rects: [] };
+      const win = resolveSenderHubWindow(event);
+      if (!win) return empty;
+      const mods = getAntigravityWcvModules();
+      const utilsMod = mods && mods.utils;
+      const registry = mods && mods.wcvBrowserRegistry && mods.wcvBrowserRegistry.wcvBrowserRegistry;
+
+      let cw = 0;
+      let ch = 0;
+      try {
+        if (typeof win.getContentSize === 'function') {
+          const sz = win.getContentSize();
+          if (Array.isArray(sz) && sz.length >= 2) {
+            cw = Number(sz[0]) || 0;
+            ch = Number(sz[1]) || 0;
+          }
+        }
+        if ((!cw || !ch) && typeof win.getBounds === 'function') {
+          const wb = win.getBounds();
+          cw = Number(wb && wb.width) || cw;
+          ch = Number(wb && wb.height) || ch;
+        }
+      } catch {}
+      if (!cw || !ch) return empty;
+
+      let zoom = 1;
+      try {
+        const rawZoom = event && event.sender && typeof event.sender.getZoomFactor === 'function'
+          ? Number(event.sender.getZoomFactor())
+          : 1;
+        if (Number.isFinite(rawZoom) && rawZoom > 0) {
+          zoom = Math.max(0.25, Math.min(4, rawZoom));
+        }
+      } catch {
+        zoom = 1;
+      }
+
+      const cssVw = cw / zoom;
+      const cssVh = ch / zoom;
+      const dipRects = [];
+      const seenViews = new Set();
+
+      const pushGuestBounds = (rawBounds, viewRef) => {
+        if (viewRef) {
+          if (seenViews.has(viewRef)) return;
+          seenViews.add(viewRef);
+        }
+        const b = normalizeRectDip(rawBounds);
+        if (b) dipRects.push(b);
+      };
+
+      try {
+        if (registry && typeof registry.getEntriesForWindow === 'function') {
+          const entries = registry.getEntriesForWindow(win) || [];
+          for (const entry of entries) {
+            if (!entry || !entry.visible) continue;
+            const rawB = entry.boundsDip || entry.appliedBoundsDip || (entry.view && typeof entry.view.getBounds === 'function' ? entry.view.getBounds() : null);
+            pushGuestBounds(rawB, entry.view || entry);
+          }
+        }
+      } catch {}
+
+      try {
+        const hubView = utilsMod && typeof utilsMod.getHubView === 'function' ? utilsMod.getHubView(win) : null;
+        const curtainView = utilsMod && typeof utilsMod.getHubCurtainView === 'function' ? utilsMod.getHubCurtainView(win) : null;
+        const catcherView = utilsMod && typeof utilsMod.getHubCatcherView === 'function' ? utilsMod.getHubCatcherView(win) : null;
+        const clipView = utilsMod && typeof utilsMod.getHubClipView === 'function' ? utilsMod.getHubClipView(win) : null;
+        const excluded = new Set([hubView, curtainView, catcherView, clipView].filter(Boolean));
+
+        const inspectChildren = (container) => {
+          const kids = container && Array.isArray(container.children) ? container.children : [];
+          for (const child of kids) {
+            if (!child || excluded.has(child) || seenViews.has(child)) continue;
+            try {
+              if (typeof child.getVisible === 'function' && child.getVisible() === false) continue;
+              if (typeof child.getBounds === 'function') {
+                pushGuestBounds(child.getBounds(), child);
+              }
+            } catch {}
+          }
+        };
+
+        if (win.contentView) inspectChildren(win.contentView);
+        if (clipView) {
+          let clipVisible = true;
+          try {
+            if (typeof clipView.getVisible === 'function' && clipView.getVisible() === false) clipVisible = false;
+          } catch {}
+          if (clipVisible) inspectChildren(clipView);
+        }
+      } catch {}
+
+      const minHeight = Math.max(140, cssVh * 0.35);
+      const rects = [];
+      for (const b of dipRects) {
+        const left = b.x / zoom;
+        const top = b.y / zoom;
+        const width = b.width / zoom;
+        const height = b.height / zoom;
+        const right = left + width;
+        if (width >= 140 && height >= minHeight && left >= 120 && right >= cssVw - 64 && width <= cssVw - 120) {
+          rects.push({
+            left: Math.round(left),
+            top: Math.round(top),
+            width: Math.round(width),
+            height: Math.round(height)
+          });
+        }
+      }
+
+      if (rects.length === 0) {
+        return { active: false, left: Math.round(cssVw), rightInset: 0, top: 0, bottom: 0, rects: [] };
+      }
+
+      const minLeft = Math.min(...rects.map((r) => r.left));
+      const minTop = Math.min(...rects.map((r) => r.top));
+      const maxBottom = Math.max(...rects.map((r) => r.top + r.height));
+      return {
+        active: true,
+        left: Math.round(minLeft),
+        rightInset: Math.max(0, Math.round(cssVw - minLeft)),
+        top: Math.round(minTop),
+        bottom: Math.round(maxBottom),
+        rects
+      };
+    });
+
+    const nekoOverlayWindows = new WeakMap();
+    const nekoOverlayCleanupSenders = new WeakSet();
+
+    ipcMain.handle('neko-hud:set-overlay-active', async (event, active) => {
+      const win = resolveSenderHubWindow(event);
+      if (!win) return { ok: false, changed: false, active: false };
+      const mods = getAntigravityWcvModules();
+      const controller = mods && mods.wcvZOrderController && mods.wcvZOrderController.wcvZOrderController;
+      if (!controller || typeof controller.setPortalOverlayOpen !== 'function') {
+        return { ok: false, changed: false, active: Boolean(active) };
+      }
+      const next = Boolean(active);
+      const prev = Boolean(nekoOverlayWindows.get(win));
+      if (prev === next) {
+        return { ok: true, changed: false, active: next };
+      }
+      nekoOverlayWindows.set(win, next);
+      try {
+        controller.setPortalOverlayOpen(win, next);
+      } catch {
+        return { ok: false, changed: false, active: prev };
+      }
+      if (next && event && event.sender && typeof event.sender.once === 'function' && !nekoOverlayCleanupSenders.has(event.sender)) {
+        nekoOverlayCleanupSenders.add(event.sender);
+        event.sender.once('destroyed', () => {
+          try {
+            if (nekoOverlayWindows.get(win)) {
+              nekoOverlayWindows.set(win, false);
+              if (!(typeof win.isDestroyed === 'function' && win.isDestroyed())) {
+                controller.setPortalOverlayOpen(win, false);
+              }
+            }
+          } catch {}
+        });
+      }
+      return { ok: true, changed: true, active: next };
+    });
 
     ipcMain.handle('neko-hud:pick-audio', async (event, slot) => {
       try {
