@@ -1,8 +1,8 @@
-# Gemini 猫娘观察台 · 反重力观察窗（Antigravity Observer v1.5.1）
+# Gemini 猫娘观察台 · 反重力观察窗（Antigravity Observer v1.5.2）
 
 > 专为 **Google Antigravity**（已实测适配 `2.35.2`）打造的应用内紧贴右下角 **Gemini 猫娘桌面挂件**与**上下文 / Token / 额度观察窗**（GitHub 仓库：`antigravity-observer`，插件 ID：`gemini-neko-cockpit`，兼容保留 `AG_ZH` 中文汉化补丁）。
 
-[![version](https://img.shields.io/badge/version-v1.5.1-6366f1.svg)](https://github.com/yunjuanyunshu114-byte/antigravity-observer/releases)
+[![version](https://img.shields.io/badge/version-v1.5.2-6366f1.svg)](https://github.com/yunjuanyunshu114-byte/antigravity-observer/releases)
 [![Antigravity](https://img.shields.io/badge/Antigravity-2.35.2-8b5cf6.svg)](https://github.com/yunjuanyunshu114-byte/antigravity-observer)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-10b981.svg)](#第二步执行安装)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
@@ -13,7 +13,12 @@
 
 ---
 
-## 📋 v1.5.1 版本特性总览
+## 📋 v1.5.2 版本特性总览
+
+### ✨ v1.5.2 重点更新
+- **修复欢迎页/新对话/全页插件视图猫娘误贴左侧栏问题**：新增聊天输入区右侧几何不变量校验、隐藏/遮挡 `sidecar-iframe-slot` 与祖先透明度/可见性链检查，过滤空 `data-browser-hole` 与全页视图误判，并收窄过度宽泛的侧边栏选择器。
+- **修复 `ag-plugin-hub` 运行模式下原生 WCV 侧栏检测与弹窗层级保护**：`main_bridge.js` 支持从 `app.getAppPath()` / `require.main` 动态解析 Antigravity 原生 `utils`、`wcvBrowserRegistry`、`wcvZOrderController` 模块，并完善 `BaseWindow` 查找与 3 层 `clipView` 后台流式标签过滤。
+- **偏好校验与安装/自检稳定性修复**：补齐 `main_bridge.js` 对 `turnCostAutoHideSec` 的默认值与范围校验；`setup.cjs` 同步时自动保留 `show_in_toolbar` 并同步 `ag-hub-resolved.json`，自检（`--doctor`）新增识别 `ag-plugin-hub` 运行态。
 
 ### ✨ v1.5.1 重点更新
 - **思考气泡经典文本卡片 UI 重构**：升级思考气泡经典文本模式（`.gn-th-quota-card`），采用渐变描边与四角星光椭圆、渐变大号剩余额度数字、迷你进度条与圆角「周剩余」胶囊展示。
@@ -272,7 +277,7 @@ git pull origin main
 │   └── SKILL.md                     # 对话内快捷调用 Antigravity Skill
 ├── src/
 │   └── asar_patcher.js              # ASAR 无损重写与 SHA-256 块校验器
-├── plugin.json                      # Antigravity 插件元信息 (v1.5.1)
+├── plugin.json                      # Antigravity 插件元信息 (v1.5.2)
 ├── setup.cjs                        # 安装 / 暂存 / 状态检查 / 自检 / 卸载主程序
 ├── LICENSE                          # MIT 开源许可证
 ├── 双击安装观察窗补丁.bat             # Windows 一键安装脚本
