@@ -1,8 +1,8 @@
-# Gemini 猫娘观察台 · 反重力观察窗（Antigravity Observer v1.5.0）
+# Gemini 猫娘观察台 · 反重力观察窗（Antigravity Observer v1.5.1）
 
 > 专为 **Google Antigravity**（已实测适配 `2.35.2`）打造的应用内紧贴右下角 **Gemini 猫娘桌面挂件**与**上下文 / Token / 额度观察窗**（GitHub 仓库：`antigravity-observer`，插件 ID：`gemini-neko-cockpit`，兼容保留 `AG_ZH` 中文汉化补丁）。
 
-[![version](https://img.shields.io/badge/version-v1.5.0-6366f1.svg)](https://github.com/yunjuanyunshu114-byte/antigravity-observer/releases)
+[![version](https://img.shields.io/badge/version-v1.5.1-6366f1.svg)](https://github.com/yunjuanyunshu114-byte/antigravity-observer/releases)
 [![Antigravity](https://img.shields.io/badge/Antigravity-2.35.2-8b5cf6.svg)](https://github.com/yunjuanyunshu114-byte/antigravity-observer)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-10b981.svg)](#第二步执行安装)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
@@ -13,7 +13,11 @@
 
 ---
 
-## 📋 v1.5.0 版本特性总览
+## 📋 v1.5.1 版本特性总览
+
+### ✨ v1.5.1 重点更新
+- **思考气泡经典文本卡片 UI 重构**：升级思考气泡经典文本模式（`.gn-th-quota-card`），采用渐变描边与四角星光椭圆、渐变大号剩余额度数字、迷你进度条与圆角「周剩余」胶囊展示。
+- **右侧边栏智能避让停靠与弹窗层级保护**：默认开启 **`📐 避让右侧边栏`**，自动检测内置浏览器原生 `WebContentsView`、Sidecar 与分屏侧边栏并左移停靠至对话区右边缘；打开全屏观察弹窗或拖拽时临时协调原生视图层级，避免被遮挡。
 
 ### ✨ v1.5.0 重点更新
 - **Antigravity 原生风格 UI 重构 & 气泡默认回归经典文本**：重构挂件右键浮窗、设置面板、热力图与观察弹窗视觉规范，对齐 Antigravity 原生深色极简风格（中性表面/边框、单色线性图标、4px 细进度条与细滚动条）；思考气泡默认回归经典文本模式，并保留进度条模式一键切换。
@@ -268,7 +272,7 @@ git pull origin main
 │   └── SKILL.md                     # 对话内快捷调用 Antigravity Skill
 ├── src/
 │   └── asar_patcher.js              # ASAR 无损重写与 SHA-256 块校验器
-├── plugin.json                      # Antigravity 插件元信息 (v1.5.0)
+├── plugin.json                      # Antigravity 插件元信息 (v1.5.1)
 ├── setup.cjs                        # 安装 / 暂存 / 状态检查 / 自检 / 卸载主程序
 ├── LICENSE                          # MIT 开源许可证
 ├── 双击安装观察窗补丁.bat             # Windows 一键安装脚本
