@@ -2300,7 +2300,50 @@
         }
       } catch {}
 
-      if (Number.isFinite(bestLeft) && bestLeft < vw - 160 && (!ibRect || bestLeft >= ibRect.right - 24)) {
+      // Signal 4: right-edge hit-test probe (catches file viewer, artifact, diff & overlay drawers without needing specific testids)
+      try {
+        if (inputBox && typeof document.elementFromPoint === 'function') {
+          const probeX = Math.max(10, Math.round(vw - 28));
+          const probeYs = [Math.round(vh * 0.30), Math.round(vh * 0.50), Math.round(vh * 0.68)];
+          for (const py of probeYs) {
+            if (py <= 40 || py >= vh - 40) continue;
+            const hit = document.elementFromPoint(probeX, py);
+            if (!hit || isOwnHudNode(hit)) continue;
+            if (typeof hit.contains === 'function' && hit.contains(inputBox)) continue;
+            let cur = hit;
+            let bestPanelLeft = Infinity;
+            for (let i = 0; i < 24 && cur && cur !== document.body && cur !== document.documentElement; i++) {
+              if (typeof cur.contains === 'function' && cur.contains(inputBox)) break;
+              const r = cur.getBoundingClientRect();
+              if (
+                r &&
+                r.width >= 200 &&
+                r.width <= vw * 0.72 &&
+                r.height >= Math.max(220, vh * 0.50) &&
+                r.right >= vw - 24 &&
+                r.left >= Math.max(200, vw * 0.24)
+              ) {
+                const cs = getComputedStyle(cur);
+                const pos = cs.position;
+                const bg = String(cs.backgroundColor || '');
+                const hasOpaqueBg = bg && bg !== 'transparent' && !/rgba\([^)]*,\s*0(?:\.0+)?\s*\)/i.test(bg);
+                const hasLeftBorder = parseFloat(cs.borderLeftWidth) >= 0.5 && cs.borderLeftStyle !== 'none';
+                const hasShadow = cs.boxShadow && cs.boxShadow !== 'none';
+                if (pos === 'fixed' || pos === 'absolute' || hasOpaqueBg || hasLeftBorder || hasShadow) {
+                  if (r.left < bestPanelLeft) bestPanelLeft = r.left;
+                }
+              }
+              cur = cur.parentElement;
+            }
+            if (Number.isFinite(bestPanelLeft) && bestPanelLeft < bestLeft) {
+              bestLeft = bestPanelLeft;
+            }
+          }
+        }
+      } catch {}
+
+      const minValidLeft = ibRect ? Math.min(ibRect.right - 24, Math.max(220, vw * 0.30)) : Math.max(220, vw * 0.30);
+      if (Number.isFinite(bestLeft) && bestLeft < vw - 160 && bestLeft >= minValidLeft) {
         return { active: true, left: Math.round(bestLeft), inset: Math.max(0, Math.round(vw - bestLeft)) };
       }
       return { active: false, left: vw, inset: 0 };
